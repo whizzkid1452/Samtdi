@@ -3,6 +3,7 @@
 import { Badge, Button, NativeSelect, TextInput } from "@mantine/core";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, describeError } from "../lib/api";
+import type { components } from "../lib/api-types";
 import { displayName } from "../lib/people";
 import { projectHref } from "../lib/routes";
 import { AppModal } from "./app-modal";
@@ -12,6 +13,13 @@ import { EmptyState, InlineError, LoadingRows } from "./request-states";
 
 const roles = { reviewer: "검토자", editor: "편집자", owner: "소유자" };
 const formatExpiry = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
+
+type ProjectInvitation = components["schemas"]["Invitation"];
+const emailDeliveryNotices: Record<ProjectInvitation["email_delivery"], string> = {
+  accepted: "초대 메일을 발송했습니다.",
+  unconfirmed: "메일 발송이 확인되지 않았습니다. 초대 링크를 직접 공유할 수 있습니다.",
+  not_configured: "메일 발송 설정이 필요합니다. 초대 링크를 직접 공유할 수 있습니다.",
+};
 
 export function ProjectRoleBadge({ role }: { role: Project["role"] }) {
   return <Badge variant="light" color={role === "owner" ? "samtdi" : role === "editor" ? "blue" : "gray"} tt="none">{roles[role]}</Badge>;
@@ -59,7 +67,7 @@ export function ProjectMembers({ project }: { project: Project }) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     await change(async () => {
-      const created = await api<{ id: string; accept_url: string; expires_at: string; preview_url?: string }>(base + "/invitations", {
+      const created = await api<ProjectInvitation>(base + "/invitations", {
         method: "POST", body: JSON.stringify({ email: data.get("email"), role: data.get("role") }),
       });
       const href = new URL(created.accept_url);
@@ -67,7 +75,7 @@ export function ProjectMembers({ project }: { project: Project }) {
 
       setInvite({ ...created, accept_url: created.preview_url ?? href.href });
       setInviting(false);
-      setNotice("초대 링크를 만들었습니다.");
+      setNotice(emailDeliveryNotices[created.email_delivery] ?? "초대 링크를 만들었습니다.");
     });
   }
 
@@ -139,7 +147,7 @@ export function ProjectMembers({ project }: { project: Project }) {
         <NativeSelect label="역할" name="role" aria-label="초대 역할" defaultValue="reviewer"
           data={Object.entries(roles).map(([value, label]) => ({ value, label }))} />
         {error && <InlineError message={error} />}
-        <Button type="submit" loading={busy}>초대 링크 만들기</Button>
+        <Button type="submit" loading={busy}>초대하기</Button>
       </form>
     </AppModal>}
   </section>;

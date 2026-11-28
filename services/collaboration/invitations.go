@@ -46,11 +46,12 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request, session Session)
 	}
 
 	token := randomToken()
-	var id string
+	var id, projectTitle string
 	var expires time.Time
 	err = tx.QueryRow(ctx, `INSERT INTO invitations (token_hash, project_id, email, role, expires_at)
- VALUES ($1, $2, $3, $4, now() + interval '7 days') RETURNING id::text, expires_at`,
-		tokenHash(token), projectID, email, input.Role).Scan(&id, &expires)
+ VALUES ($1, $2, $3, $4, now() + interval '7 days')
+ RETURNING id::text, expires_at, (SELECT title FROM projects WHERE id = $2)`,
+		tokenHash(token), projectID, email, input.Role).Scan(&id, &expires, &projectTitle)
 	if err != nil {
 		internal(w, "insert_invite", err)
 		return
@@ -64,8 +65,14 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request, session Session)
 		return
 	}
 
+	previewURL := s.origin + "/invite/" + token
+	emailDelivery := s.inviteMailer.deliver(ctx, projectInvitationEmail{
+		id: id, recipient: email, projectTitle: projectTitle, previewURL: previewURL,
+	})
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"id": id, "expires_at": expires, "preview_url": s.origin + "/invite/" + token, "accept_url": s.origin + "/v1/auth/login?invite=" + url.QueryEscape(token),
+		"id": id, "expires_at": expires, "preview_url": previewURL,
+		"accept_url":     s.origin + "/v1/auth/login?invite=" + url.QueryEscape(token),
+		"email_delivery": emailDelivery,
 	})
 }
 

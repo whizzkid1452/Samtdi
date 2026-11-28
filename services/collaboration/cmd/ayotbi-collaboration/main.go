@@ -174,6 +174,10 @@ func run() error {
 		Git:                   storage.Git,
 		S3:                    storage.S3,
 		Logto:                 logtoSettings(),
+		InvitationEmail: collaboration.ProjectInvitationEmailConfig{
+			ResendAPIKey: os.Getenv("RESEND_API_KEY"),
+			From:         os.Getenv("SAMTDI_INVITE_EMAIL_FROM"),
+		},
 	})
 	if err != nil {
 		return err

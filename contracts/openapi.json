@@ -3898,7 +3898,8 @@
         "required": [
           "id",
           "accept_url",
-          "expires_at"
+          "expires_at",
+          "email_delivery"
         ],
         "properties": {
           "id": {
@@ -3916,6 +3917,15 @@
           "preview_url": {
             "type": "string",
             "format": "uri"
+          },
+          "email_delivery": {
+            "type": "string",
+            "description": "Whether the email provider accepted the invitation for delivery. The invitation links are valid regardless of this status.",
+            "enum": [
+              "accepted",
+              "unconfirmed",
+              "not_configured"
+            ]
           }
         }
       },

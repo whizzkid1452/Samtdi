@@ -32,6 +32,7 @@ type Config struct {
 	S3                    S3Config
 	Renderer              RendererConfig
 	Logto                 LogtoConfig
+	InvitationEmail       ProjectInvitationEmailConfig
 }
 
 type Server struct {
@@ -51,6 +52,7 @@ type Server struct {
 	lfsSlots       chan struct{}
 	receive        *receiveGate
 	logto          *logtoClient
+	inviteMailer   *projectInvitationMailer
 }
 
 func NewServer(ctx context.Context, pool *pgxpool.Pool, config Config) (*Server, error) {
@@ -104,6 +106,10 @@ func NewServer(ctx context.Context, pool *pgxpool.Pool, config Config) (*Server,
 		mux: http.NewServeMux(),
 	}
 	server.logto, err = newLogtoClient(config, client)
+	if err != nil {
+		return nil, err
+	}
+	server.inviteMailer, err = newProjectInvitationMailer(config.InvitationEmail, client)
 	if err != nil {
 		return nil, err
 	}

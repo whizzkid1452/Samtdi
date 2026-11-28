@@ -3040,6 +3040,11 @@ export interface components {
             expires_at: string;
             /** Format: uri */
             preview_url?: string;
+            /**
+             * @description Whether the email provider accepted the invitation for delivery. The invitation links are valid regardless of this status.
+             * @enum {string}
+             */
+            email_delivery: "accepted" | "unconfirmed" | "not_configured";
         };
         TeamWorkspace: {
             /** Format: uuid */

@@ -51,7 +51,7 @@ async function createInvitation(page, { email, role }) {
   await dialog.getByRole("textbox", { name: "초대할 이메일" }).fill(email);
   await dialog.getByLabel("초대 역할").selectOption(role);
 
-  await button(dialog, "초대 링크 만들기").click();
+  await button(dialog, "초대하기").click();
   await dialog.waitFor({ state: "hidden" });
   return page.getByLabel("초대 링크", { exact: true }).inputValue();
 }
