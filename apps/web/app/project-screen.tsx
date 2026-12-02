@@ -8,6 +8,7 @@ import { api, describeError } from "../lib/api";
 import type { components } from "../lib/api-types";
 import { projectHref, taskHref, type ProjectTab } from "../lib/routes";
 import { MediaDetail, MediaLibrary } from "./media-library";
+import { NativeVersions } from "./native-versions";
 import { ConfirmAction, type Confirmation } from "./confirm-action";
 import { ProjectMembers, ProjectRoleBadge } from "./project-members";
 import { TaskBoard, TaskDetail } from "./task-board";
@@ -18,7 +19,7 @@ import { TaskStatusBadge } from "./task-status-badge";
 import { EmptyState, InlineError } from "./request-states";
 
 const tabs = [
-  ["media", "음원"], ["tasks", "작업"], ["activity", "활동"], ["settings", "설정"],
+  ["media", "음원"], ["versions", "버전"], ["tasks", "작업"], ["activity", "활동"], ["settings", "설정"],
 ] as const;
 
 export function ProjectIndex() {
@@ -214,6 +215,7 @@ export function ProjectScreen({ projectId, tab, itemId, versionId, taskId }: { p
         <MediaDetail key={projectId + ":" + itemId + ":" + (versionId ?? "")} project={project} itemId={itemId} versionId={versionId}
           accountId={session.account_id} initialNote={query.get("note") ?? undefined} initialAt={at === null ? undefined : Number(at)} /> :
         <MediaLibrary key={projectId + ":" + query.toString()} project={project} />)}
+      {tab === "versions" && <NativeVersions projectId={projectId} />}
       {tab === "tasks" && <>
         <TaskBoard key={projectId + ":" + query.toString() + ":" + boardRevision} project={project}
           initialNote={taskId ? undefined : query.get("task_note") ?? undefined} />

@@ -23,7 +23,7 @@ type storedTestBlob struct {
 	oid   string
 }
 
-func testS3(t *testing.T) (*httptest.Server, func() int) {
+func testS3(t *testing.T, supabase bool) (*httptest.Server, func() int) {
 	t.Helper()
 	var mu sync.Mutex
 	files := make(map[string]storedTestBlob)
@@ -40,15 +40,22 @@ func testS3(t *testing.T) (*httptest.Server, func() int) {
 		mu.Lock()
 		defer mu.Unlock()
 		if r.Method == http.MethodPut {
-			body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+			limit := int64(1 << 20)
+			if supabase {
+				limit = supabaseObjectLimit + 1
+			}
+			body, err := io.ReadAll(io.LimitReader(r.Body, limit))
 			digest := sha256.Sum256(body)
 			oid := hex.EncodeToString(digest[:])
 			validKey := strings.HasSuffix(key, "/"+oid)
 			if isWeb {
 				validKey = validSnapshotObject(snapshotObject{Key: key, SHA256: oid, Bytes: int64(len(body))})
 			}
-			if err != nil || r.Header.Get("X-Amz-Meta-Sha256") != oid ||
-				r.Header.Get("X-Amz-Checksum-Sha256") != base64.StdEncoding.EncodeToString(digest[:]) || !validKey {
+			if supabase && strings.HasPrefix(key, "lfs/") {
+				validKey = strings.HasSuffix(key, "-"+oid) || strings.HasSuffix(key, "/parts.json")
+			}
+			validChecksum := supabase || r.Header.Get("X-Amz-Checksum-Sha256") == base64.StdEncoding.EncodeToString(digest[:])
+			if err != nil || r.Header.Get("X-Amz-Meta-Sha256") != oid || !validChecksum || !validKey {
 				http.Error(w, "object integrity", 422)
 				return
 			}
@@ -96,7 +103,12 @@ func testS3(t *testing.T) (*httptest.Server, func() int) {
 
 func testObjectStore(t *testing.T) (BlobStore, func() int) {
 	t.Helper()
-	s3server, writes := testS3(t)
+	return testObjectStoreMode(t, false)
+}
+
+func testObjectStoreMode(t *testing.T, supabase bool) (BlobStore, func() int) {
+	t.Helper()
+	s3server, writes := testS3(t, supabase)
 	t.Setenv("AWS_ACCESS_KEY_ID", "test-access")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
 	t.Setenv("AWS_SESSION_TOKEN", "")
@@ -107,6 +119,7 @@ func testObjectStore(t *testing.T) (BlobStore, func() int) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	blobs.(*s3Store).supabase = supabase
 	return blobs, writes
 }
 
@@ -217,4 +230,31 @@ func TestGitLFSObjectRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	response(t, listener.Client(), "GET", remote+"/info/lfs/objects/"+object.OID, reviewerToken, "", nil, 404, nil)
+}
+
+func TestSupabaseLFSPartRoundTrip(t *testing.T) {
+	blobs, writes := testObjectStoreMode(t, true)
+	content := make([]byte, supabaseObjectLimit+1)
+	content[0], content[lfsPartSize], content[len(content)-1] = 1, 2, 3
+	hash := sha256.Sum256(content)
+	metadata := BlobMetadata{Size: int64(len(content)), SHA256: hex.EncodeToString(hash[:])}
+	key := lfsKey("00000000-0000-0000-0000-000000000000", metadata.SHA256)
+
+	if err := blobs.Put(t.Context(), key, metadata, bytes.NewReader(content)); err != nil {
+		t.Fatal(err)
+	}
+	if writes() != 3 {
+		t.Fatalf("expected two parts and a manifest, got %d writes", writes())
+	}
+	if head, err := blobs.Head(t.Context(), key); err != nil || head != metadata {
+		t.Fatalf("unexpected whole-object metadata: %+v %v", head, err)
+	}
+	stream, stored, err := blobs.Open(t.Context(), key)
+	if err != nil || stored != metadata {
+		t.Fatalf("unexpected whole-object response: %+v %v", stored, err)
+	}
+	defer stream.Close()
+	if err := verifyBlobChecksum(stream, metadata); err != nil {
+		t.Fatal(err)
+	}
 }

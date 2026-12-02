@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -96,7 +98,7 @@ func (s *Server) validateReceive(ctx context.Context, scope receiveScope, locati
 	tips := make(map[string]bool)
 	initializesMain := false
 	for _, update := range updates {
-		if update.ref == sharedBranch && (scope.role != Owner || update.old != zeroCommit || update.new == zeroCommit) {
+		if update.ref == sharedBranch && (scope.role != Owner || (!scope.allowMainUpdates && update.old != zeroCommit) || update.new == zeroCommit) {
 			return "", receiveRejection("shared_branch_protected")
 		}
 		if update.ref == sharedBranch {
@@ -296,7 +298,7 @@ func parseLFSPointer(raw []byte, digest string) (lfsObject, error) {
 	return object, nil
 }
 
-func (s *Server) guardedReceive(ctx context.Context, w http.ResponseWriter, r *http.Request, session Session, projectID, repo, path string, body *os.File, size int64) {
+func (s *Server) guardedReceive(ctx context.Context, w http.ResponseWriter, r *http.Request, session Session, projectID, path string, body *os.File, size int64) {
 	select {
 	case s.receive.slots <- struct{}{}:
 		defer func() { <-s.receive.slots }()
@@ -324,6 +326,17 @@ func (s *Server) guardedReceive(ctx context.Context, w http.ResponseWriter, r *h
 		return
 	}
 
+	if s.git.durable && !requireActiveProject(w, ctx, tx, projectID) {
+		return
+	}
+
+	repositories, repo, cleanup, err := s.openNativeRepository(ctx, tx, projectID)
+	if err != nil {
+		internal(w, "prepare_receive_repository", err)
+		return
+	}
+	defer cleanup()
+
 	var boundSong string
 	if err := tx.QueryRow(ctx, `SELECT coalesce(song_id,'') FROM projects WHERE id = $1`, projectID).Scan(&boundSong); err != nil {
 		internal(w, "read_receive_song", err)
@@ -331,30 +344,48 @@ func (s *Server) guardedReceive(ctx context.Context, w http.ResponseWriter, r *h
 	}
 
 	validated := make(chan string, 1)
-	token, environment, err := s.receive.issue(receiveScope{ctx: ctx, projectID: projectID, repository: repo, songID: boundSong, role: role, validated: validated})
+	token, environment, err := s.receive.issue(receiveScope{ctx: ctx, projectID: projectID, repository: repo, songID: boundSong, role: role, allowMainUpdates: repositories.durable, validated: validated})
 	if err != nil {
 		internal(w, "prepare_receive_hook", err)
 		return
 	}
 	defer s.receive.consume(token)
-	if !s.git.serveBackend(ctx, w, r, session, path, body, size, environment) {
+	if !repositories.durable {
+		if repositories.serveBackend(ctx, w, r, session, path, body, size, environment) {
+			s.bindReceivedSong(ctx, tx, repositories, repo, projectID, boundSong, validated)
+		}
+		return
+	}
+
+	response := newGitReceiveResponse()
+	if !repositories.serveBackend(ctx, response, r, session, path, body, size, environment) || response.body.overflow {
+		problem(w, http.StatusBadGateway, "git_backend_failed")
 		return
 	}
 
 	select {
 	case song := <-validated:
+		if err := saveNativeRepository(ctx, tx, repositories, repo, projectID, song); err != nil {
+			writeWebError(w, "persist_git_receive", err)
+			return
+		}
+	default:
+	}
+	response.flush(w)
+}
+
+func (s *Server) bindReceivedSong(ctx context.Context, tx pgx.Tx, repositories *GitRepositories, repo, projectID, boundSong string, validated <-chan string) {
+	select {
+	case song := <-validated:
 		if boundSong != "" || song == "" {
 			return
 		}
-		heads, err := s.git.run(ctx, repo, "rev-parse", "--verify", sharedBranch)
-		if err != nil || len(heads) == 0 {
+		if _, err := repositories.run(ctx, repo, "rev-parse", "--verify", sharedBranch); err != nil {
 			return
 		}
-
-		if _, err := tx.Exec(ctx, `UPDATE projects SET song_id = $2 WHERE id = $1`, projectID, song); err != nil {
-			return
+		if _, err := tx.Exec(ctx, `UPDATE projects SET song_id = $2 WHERE id = $1`, projectID, song); err == nil {
+			_ = tx.Commit(ctx)
 		}
-		_ = tx.Commit(ctx)
 	default:
 	}
 }
