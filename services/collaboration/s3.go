@@ -98,7 +98,7 @@ func newS3Store(ctx context.Context, settings S3Config, allowLoopbackHTTP bool) 
 	return &s3Store{client: store, bucket: settings.Bucket, supabase: supabase}, nil
 }
 
-func (store *s3Store) Put(ctx context.Context, key string, metadata BlobMetadata, content io.ReadSeeker) error {
+func (store *s3Store) putObject(ctx context.Context, key string, metadata BlobMetadata, content io.ReadSeeker) error {
 	digest, err := hex.DecodeString(metadata.SHA256)
 	if err != nil || len(digest) != 32 {
 		return errors.New("invalid blob checksum")
@@ -107,7 +107,7 @@ func (store *s3Store) Put(ctx context.Context, key string, metadata BlobMetadata
 	input := &s3.PutObjectInput{
 		Bucket: &store.bucket, Key: &key, Body: content, ContentLength: &metadata.Size,
 		ContentType: aws.String("application/octet-stream"),
-		Metadata: map[string]string{"sha256": metadata.SHA256},
+		Metadata:    map[string]string{"sha256": metadata.SHA256},
 	}
 	if !store.supabase {
 		input.ChecksumSHA256 = aws.String(base64.StdEncoding.EncodeToString(digest))
@@ -120,7 +120,7 @@ func (store *s3Store) Put(ctx context.Context, key string, metadata BlobMetadata
 	if !store.supabase {
 		return nil
 	}
-	body, actual, err := store.Open(ctx, key)
+	body, actual, err := store.openObject(ctx, key)
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func verifyBlobChecksum(body io.Reader, metadata BlobMetadata) error {
 	return nil
 }
 
-func (store *s3Store) Head(ctx context.Context, key string) (BlobMetadata, error) {
+func (store *s3Store) headObject(ctx context.Context, key string) (BlobMetadata, error) {
 	result, err := store.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &store.bucket, Key: &key})
 	if err != nil {
 		return BlobMetadata{}, objectStorageError(err)
@@ -155,7 +155,7 @@ func (store *s3Store) Head(ctx context.Context, key string) (BlobMetadata, error
 	return BlobMetadata{Size: *result.ContentLength, SHA256: result.Metadata["sha256"]}, nil
 }
 
-func (store *s3Store) Open(ctx context.Context, key string) (io.ReadCloser, BlobMetadata, error) {
+func (store *s3Store) openObject(ctx context.Context, key string) (io.ReadCloser, BlobMetadata, error) {
 	input := &s3.GetObjectInput{Bucket: &store.bucket, Key: &key}
 	if !store.supabase {
 		input.ChecksumMode = types.ChecksumModeEnabled

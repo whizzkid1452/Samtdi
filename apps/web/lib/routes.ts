@@ -1,4 +1,4 @@
-export type ProjectTab = "media" | "tasks" | "activity" | "settings";
+export type ProjectTab = "media" | "versions" | "tasks" | "activity" | "settings";
 
 export function projectHref(projectId: string, tab: ProjectTab = "media") {
   return "/projects/" + encodeURIComponent(projectId) + "/" + tab;

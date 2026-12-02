@@ -35,10 +35,14 @@ func tablesForSnapshot(manifest snapshotManifest) []string {
 	if manifest.Version == 2 {
 		return version2SnapshotTables
 	}
+	tables := slices.Clone(snapshotTables)
 	if slices.Contains(manifest.Schema, "019_workspace_invitations.sql") {
-		return append(slices.Clone(snapshotTables), "workspace_invitations")
+		tables = append(tables, "workspace_invitations")
 	}
-	return snapshotTables
+	if slices.Contains(manifest.Schema, "023_native_git_bundles.sql") {
+		tables = append(tables, "native_git_bundles")
+	}
+	return tables
 }
 
 const snapshotManifestLimit = 32 << 20
@@ -151,9 +155,11 @@ func (state snapshotState) snapshot(ctx context.Context, folder string) error {
 	if err != nil {
 		return err
 	}
-	if state.git == nil {
+	if state.git == nil || state.git.durable {
 		var legacyData bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM reviews) OR EXISTS(SELECT 1 FROM lfs_objects)").Scan(&legacyData); err != nil {
+		durable := state.git != nil && state.git.durable
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reviews)
+ OR (NOT $1 AND EXISTS(SELECT 1 FROM lfs_objects l LEFT JOIN native_git_bundles b ON b.project_id=l.project_id WHERE b.project_id IS NULL))`, durable).Scan(&legacyData); err != nil {
 			return err
 		}
 		if legacyData {
@@ -327,7 +333,7 @@ func (state snapshotState) restore(ctx context.Context, folder string) error {
 	if err := validateWebRestoreIndex(ctx, tx, manifest.Objects); err != nil {
 		return err
 	}
-	if state.git != nil {
+	if state.git != nil && !state.git.durable {
 		projectIDs, err := snapshotProjectIDs(ctx, tx)
 		if err != nil {
 			return err
@@ -337,10 +343,12 @@ func (state snapshotState) restore(ctx context.Context, folder string) error {
 		}
 	} else {
 		var legacyData bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM reviews) OR EXISTS(SELECT 1 FROM lfs_objects)").Scan(&legacyData); err != nil {
+		durable := state.git != nil && state.git.durable
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reviews)
+ OR (NOT $1 AND EXISTS(SELECT 1 FROM lfs_objects l LEFT JOIN native_git_bundles b ON b.project_id=l.project_id WHERE b.project_id IS NULL))`, durable).Scan(&legacyData); err != nil {
 			return err
 		}
-		if legacyData {
+		if legacyData || len(manifest.Repositories) > 0 {
 			return errors.New("Git configuration is required to restore existing Git collaboration data")
 		}
 	}

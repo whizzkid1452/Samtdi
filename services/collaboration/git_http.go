@@ -123,24 +123,26 @@ func (s *Server) gitHTTP(w http.ResponseWriter, r *http.Request, session Session
 		}
 	}
 
-	repo, err := s.git.repository(ctx, projectID)
+	path := "/" + repository + "/" + operation
+	if service == receivePack && r.Method == http.MethodPost && s.receive != nil {
+		s.guardedReceive(ctx, w, r, session, projectID, path, body, size)
+		return
+	}
+
+	repositories, _, cleanup, err := s.openNativeRepository(ctx, s.pool, projectID)
 	if err != nil {
 		internal(w, "prepare_git_repository", err)
 		return
 	}
+	defer cleanup()
 
-	path := "/" + repository + "/" + operation
 	if service == receivePack && r.Method == http.MethodPost {
-		if s.receive != nil {
-			s.guardedReceive(ctx, w, r, session, projectID, repo, path, body, size)
-			return
-		}
 		if !s.requireGitWrite(w, ctx, projectID, session) {
 			return
 		}
 	}
 
-	s.git.serveBackend(ctx, w, r, session, path, body, size, nil)
+	repositories.serveBackend(ctx, w, r, session, path, body, size, nil)
 }
 
 func (s *Server) requireGitWrite(w http.ResponseWriter, ctx context.Context, projectID string, session Session) bool {

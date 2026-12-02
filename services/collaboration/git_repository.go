@@ -19,6 +19,8 @@ const (
 type GitConfig struct {
 	Root       string
 	Executable string
+	Durable    bool
+	Origin     string
 }
 
 type GitRepositories struct {
@@ -26,6 +28,8 @@ type GitRepositories struct {
 	git     string
 	backend string
 	slots   chan struct{}
+	durable bool
+	origin  string
 }
 
 func NewGitRepositories(ctx context.Context, config GitConfig) (*GitRepositories, error) {
@@ -45,7 +49,7 @@ func NewGitRepositories(ctx context.Context, config GitConfig) (*GitRepositories
 		return nil, errors.New("Git repository root must be a private directory")
 	}
 
-	repositories := &GitRepositories{root: root, git: config.Executable, slots: make(chan struct{}, 4)}
+	repositories := &GitRepositories{root: root, git: config.Executable, slots: make(chan struct{}, 4), durable: config.Durable, origin: config.Origin}
 	output, err := repositories.run(ctx, root, "--exec-path")
 	path := strings.TrimSpace(string(output))
 	if err != nil || !filepath.IsAbs(path) {

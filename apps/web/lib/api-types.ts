@@ -2851,6 +2851,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project}/native-versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getNativeGitHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/native-versions/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadNativeGitFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3194,6 +3226,28 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        NativeGitHistory: {
+            /** Format: uri */
+            origin: string;
+            branches: {
+                name: string;
+                head: string;
+            }[];
+            branch?: string;
+            commit?: string;
+            commits: {
+                id: string;
+                subject: string;
+                /** Format: date-time */
+                date: string;
+            }[];
+            files: {
+                path: string;
+                /** Format: int64 */
+                size: number;
+                lfs: boolean;
+            }[];
+        };
     };
     responses: never;
     parameters: never;
@@ -3202,4 +3256,70 @@ export interface components {
     pathItems: never;
 }
 export type $defs = Record<string, never>;
-export type operations = Record<string, never>;
+export interface operations {
+    getNativeGitHistory: {
+        parameters: {
+            query?: {
+                branch?: string;
+                commit?: string;
+            };
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Version history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NativeGitHistory"];
+                };
+            };
+            /** @description Project, branch or commit unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    downloadNativeGitFile: {
+        parameters: {
+            query: {
+                branch: string;
+                commit: string;
+                path: string;
+            };
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An original file from the selected version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description File unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+}

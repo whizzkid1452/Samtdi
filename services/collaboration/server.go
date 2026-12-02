@@ -119,6 +119,12 @@ func NewServer(ctx context.Context, pool *pgxpool.Pool, config Config) (*Server,
 			return nil, err
 		}
 	}
+	if config.Git.Origin != "" {
+		gitOrigin, err := url.Parse(config.Git.Origin)
+		if err != nil || !validEndpoint(gitOrigin, config.AllowLoopbackHTTP) || gitOrigin.Path != "" || gitOrigin.ForceQuery {
+			return nil, errors.New("Git origin must be an HTTPS origin")
+		}
+	}
 	if config.Git.Root != "" || config.Git.Executable != "" {
 		server.git, err = NewGitRepositories(ctx, config.Git)
 		if err != nil {
@@ -141,7 +147,7 @@ func NewServer(ctx context.Context, pool *pgxpool.Pool, config Config) (*Server,
 		}
 	}
 	if config.Renderer != (RendererConfig{}) {
-		if server.receive == nil {
+		if server.receive == nil || server.git.durable {
 			return nil, errors.New("review rendering requires validated Git and object storage")
 		}
 		server.renderer, err = newReviewRenderer(config.Renderer)
@@ -188,12 +194,15 @@ func (s *Server) routes() {
 	s.webActivityRoutes()
 	s.webNotificationRoutes()
 	s.webExportRoutes()
-	if s.receive != nil {
+	if s.receive != nil && !s.git.durable {
 		s.reviewRoutes()
 		s.reviewMediaRoutes()
 		s.reviewWebRoutes()
 	}
 
+	if s.receive != nil {
+		s.nativeVersionRoutes()
+	}
 	if s.git != nil {
 		s.lfsSlots = make(chan struct{}, 4)
 		s.mux.HandleFunc("/git/{repository}/{operation...}", s.withGitSession(s.gitHTTP))

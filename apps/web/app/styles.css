@@ -448,3 +448,21 @@ label { font-size: .9rem; color: var(--muted); }
 .board .task-card { background: #fffefa; border-color: #dedfd5; }
 .task-detail-drawer > .panel { border: 0; margin: 0; padding: 0; }
 .task-detail-drawer .task-detail-grid { grid-template-columns: minmax(0, 1fr); }
+
+
+.native-versions-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 14rem) minmax(0, 28rem);
+  gap: 0.75rem;
+}
+
+.native-version-file {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .native-versions-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

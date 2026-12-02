@@ -2,7 +2,7 @@
 
 ## 환경 구성
 
-웹 전용 협업 서버는 Render Free Web Service의 Docker 런타임에서 기존 Go API와 FFmpeg 작업자를 실행한다. Caddy가 Render의 단일 HTTP 포트를 받아 루프백 API로 전달한다. 외부 TLS는 Render가 종료한다. API와 작업자는 별도 프로세스로 실행하며 필수 프로세스 종료 시 컨테이너가 재시작된다. PostgreSQL과 객체 저장소는 인스턴스 밖에 두므로 인스턴스가 재시작되어도 프로젝트와 피드백이 유지된다.
+협업 서버는 Render Free Web Service의 Docker 런타임에서 기존 Go API와 FFmpeg 작업자를 실행한다. Caddy가 Render의 단일 HTTP 포트를 받아 루프백 API로 전달한다. 외부 TLS는 Render가 종료한다. API와 작업자는 별도 프로세스로 실행하며 필수 프로세스 종료 시 컨테이너가 재시작된다. PostgreSQL과 객체 저장소는 인스턴스 밖에 두므로 인스턴스가 재시작되어도 프로젝트와 피드백이 유지된다.
 
 - Render: 저장소 루트 `render.yaml`, main 브랜치 자동 배포, Singapore, Free, `/readyz`.
 - Vercel: 기존 `apps/web` Next.js 프로젝트의 Production Branch를 main으로 유지한다. 협업 서버 준비가 완료될 때까지 `SAMTDI_LOCAL_MODE=1`을 유지한다.
@@ -16,6 +16,14 @@
 `AYOTBI_ORIGIN`은 확정한 실제 Vercel HTTPS 출처로 설정하고, 사이트 접근 및 계정 초대·프로젝트 생성·원본 업로드·처리·파형·피드백 저장을 두 계정으로 검증한다. 그 전에는 Vercel의 로컬 운영 배포에 영향을 주지 않는다.
 
 협업 검증이 끝나면 Vercel Production 환경에서 `SAMTDI_API_ORIGIN`을 Render HTTPS 서비스 주소로 설정하고 `SAMTDI_LOCAL_MODE`를 제거해 새 main 배포를 실행한다. 로컬 작업실의 IndexedDB 데이터는 서버 DB로 자동 이전되지 않는다. 로컬 모드로 되돌리려면 설정을 복원한 후 재배포한다.
+
+## 어엿비 프로젝트 Git 원격
+
+Render 이미지는 고정한 어엿비 버전의 헤드리스 프로젝트 검증기와 Git을 포함합니다. Vercel은 `/git`을 Render로 전달하고, 운영의 OAuth 로그인과 프로젝트 주소는 `AYOTBI_ORIGIN`을 사용합니다. Git LFS의 개별 파일 전송은 Render의 `RENDER_EXTERNAL_URL`을 사용합니다.
+
+Git 수신은 프로젝트와 에셋 참조를 검증합니다. 브랜치와 커밋은 프로젝트별 Git 번들로 PostgreSQL에 저장합니다. 받기 작업은 번들에서 임시 저장소를 복원하므로 Render의 로컬 파일 시스템이 초기화되어도 저장된 버전은 유지됩니다. 원본 에셋은 객체 저장소에 보관합니다. Supabase에서 45 MB를 초과하는 LFS 에셋은 32 MiB 조각으로 저장합니다. 모든 조각의 저장과 검증이 성공하면 전체 파일 매니페스트를 저장합니다.
+
+Git 번들은 압축 후 프로젝트당 32 MiB까지 지원하고 LFS 프로토콜은 개별 파일당 2 GiB까지 요청을 허용합니다. 운영 스토리지의 남은 용량과 네트워크 전송 제한도 적용됩니다. 웹의 커밋 선택기는 브랜치별 최신 50개를 표시합니다. 전체 Git 이력은 어엿비에서 내려받을 수 있습니다.
 
 ## 프로젝트 초대 메일
 
