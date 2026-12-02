@@ -7,6 +7,7 @@ import { processLocalAudio } from "../lib/local-audio";
 import { readLocalLibrary, saveLocalNote, saveLocalProject, saveLocalVersion, type LocalLibrary, type LocalNote } from "../lib/local-review-store";
 import { timecode } from "../lib/timecode";
 import { LocalReview } from "./local-review";
+import glassMenu from "./glass-menu.module.css";
 import "./local-workspace.css";
 
 export function LocalWorkspace() {
@@ -129,7 +130,11 @@ export function LocalWorkspace() {
           </button>
           <Badge color="green" variant="light">브라우저 베타</Badge>
         </div>
-        {projects.length > 0 && <select aria-label="프로젝트 선택" value={project?.id ?? ""} disabled={!!status}
+        {projects.length > 0 && <select
+          className={glassMenu.projectSelect}
+          aria-label="프로젝트 선택"
+          value={project?.id ?? ""}
+          disabled={!!status}
           onChange={(event) => selectProject(event.currentTarget.value || undefined)}>
           <option value="">홈 / 프로젝트 선택</option>
           {projects.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
