@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -38,6 +39,25 @@ func TestHostedGitRoundTrip(t *testing.T) {
 	}
 
 	blobs, writes := testObjectStore(t)
+	var providerRequests atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		providerRequests.Add(1)
+		var request struct {
+			Messages []struct{ Content string }
+		}
+		if json.NewDecoder(r.Body).Decode(&request) != nil || len(request.Messages) != 2 ||
+			!strings.Contains(request.Messages[1].Content, "객체: project") ||
+			strings.Contains(request.Messages[1].Content, "Hosted version") {
+			t.Error("provider must receive only grouped project changes")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"choices": []any{map[string]any{
+			"message": map[string]string{"content": `{"message":"프로젝트 정보를 변경"}`},
+		}}})
+	}))
+	t.Cleanup(provider.Close)
+	assistant := AssistantConfig{QwenAPIKey: "fixture", QwenBaseURL: provider.URL, DailyLimit: 1, AccountDailyLimit: 1}
 	start := func() *httptest.Server {
 		t.Helper()
 		listener := httptest.NewUnstartedServer(nil)
@@ -49,6 +69,11 @@ func TestHostedGitRoundTrip(t *testing.T) {
 		}
 		handler := &Server{pool: pool, origin: "http://" + listener.Listener.Addr().String(),
 			mux: http.NewServeMux(), git: repositories, blobs: blobs, projectTool: tool}
+		handler.config.Assistant = assistant
+		handler.qwen, err = newQwenClient(assistant, true)
+		if err != nil {
+			t.Fatal(err)
+		}
 		handler.receive, err = startReceiveGate(hook, 1, handler.validateReceive)
 		if err != nil {
 			t.Fatal(err)
@@ -64,7 +89,8 @@ func TestHostedGitRoundTrip(t *testing.T) {
 	server := start()
 	owner, token := seedNative(t, pool, "hosted-owner")
 	_, outsider := seedNative(t, pool, "hosted-outsider")
-	projectID := seedProject(t, pool, map[string]Role{owner: Owner})
+	reviewer, reviewerToken := seedNative(t, pool, "hosted-reviewer")
+	projectID := seedProject(t, pool, map[string]Role{owner: Owner, reviewer: Reviewer})
 	webToken, err := createSession(t.Context(), pool, owner, "web")
 	if err != nil {
 		t.Fatal(err)
@@ -165,6 +191,32 @@ func TestHostedGitRoundTrip(t *testing.T) {
 		t.Fatal("web project download did not return the selected historical version")
 	}
 	response(t, server.Client(), http.MethodGet, server.URL+base+"/file?"+fileQuery.Encode(), outsider, "", nil, 404, nil)
+
+	firstQuery := url.Values{"branch": {"main"}, "commit": {first}}
+	firstSummary := server.URL + base + "/summary?" + firstQuery.Encode()
+	var summary nativeVersionSummary
+	response(t, server.Client(), http.MethodPost, firstSummary, token, "", nil, 200, &summary)
+	if summary.Summary == nil || *summary.Summary != "프로젝트 최초 버전" || providerRequests.Load() != 0 {
+		t.Fatalf("first version should summarize without a model: %+v", summary)
+	}
+
+	secondQuery := url.Values{"branch": {"main"}, "commit": {second}}
+	secondSummary := server.URL + base + "/summary?" + secondQuery.Encode()
+	response(t, server.Client(), http.MethodGet, secondSummary, outsider, "", nil, 404, nil)
+	response(t, server.Client(), http.MethodPost, secondSummary, reviewerToken, "", nil, 403, nil)
+	response(t, server.Client(), http.MethodPost, secondSummary, token, "", nil, 200, &summary)
+	if summary.Summary == nil || *summary.Summary != "프로젝트 정보를 변경" || providerRequests.Load() != 1 {
+		t.Fatalf("second version should be summarized once: %+v", summary)
+	}
+
+	// Saved summaries are readable after a deployment with no model credentials.
+	assistant = AssistantConfig{}
+	server.Close()
+	server = start()
+	response(t, server.Client(), http.MethodGet, server.URL+base+"/summary?"+secondQuery.Encode(), reviewerToken, "", nil, 200, &summary)
+	if summary.Summary == nil || *summary.Summary != "프로젝트 정보를 변경" || summary.CanGenerate || providerRequests.Load() != 1 {
+		t.Fatalf("reviewer should see the saved summary without model access: %+v", summary)
+	}
 
 	destination := filepath.Join(t.TempDir(), "restored")
 	runVersion("remote-pull", destination, server.URL, projectID, "main")

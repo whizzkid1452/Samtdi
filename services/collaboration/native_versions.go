@@ -47,6 +47,8 @@ func (s *Server) nativeVersionRoutes() {
 	base := "/v1/projects/{project}/native-versions"
 	s.mux.HandleFunc("GET "+base, s.withSession(s.readNativeVersions))
 	s.mux.HandleFunc("GET "+base+"/file", s.withSession(s.serveNativeFile))
+	s.mux.HandleFunc("GET "+base+"/summary", s.withSession(s.readNativeVersionSummary))
+	s.mux.HandleFunc("POST "+base+"/summary", s.withSession(s.generateNativeVersionSummary))
 }
 
 func (s *Server) withNativeView(w http.ResponseWriter, r *http.Request, session Session, read func(context.Context, gitView) error) {

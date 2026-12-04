@@ -33,6 +33,7 @@ type Config struct {
 	Renderer              RendererConfig
 	Logto                 LogtoConfig
 	InvitationEmail       ProjectInvitationEmailConfig
+	Assistant             AssistantConfig
 }
 
 type Server struct {
@@ -53,6 +54,7 @@ type Server struct {
 	receive        *receiveGate
 	logto          *logtoClient
 	inviteMailer   *projectInvitationMailer
+	qwen           *qwenClient
 }
 
 func NewServer(ctx context.Context, pool *pgxpool.Pool, config Config) (*Server, error) {
@@ -156,6 +158,11 @@ func NewServer(ctx context.Context, pool *pgxpool.Pool, config Config) (*Server,
 			return nil, err
 		}
 	}
+	server.qwen, err = newQwenClient(config.Assistant, config.AllowLoopbackHTTP)
+	if err != nil {
+		slog.Warn("assistant configuration disabled", "reason", err.Error())
+	}
+
 	server.routes()
 	return server, nil
 }
@@ -229,6 +236,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/auth/callback", s.completeLogin)
 	s.mux.HandleFunc("GET /v1/native/authorize", s.beginLogin)
 	s.mux.HandleFunc("POST /v1/native/token", s.exchangeNativeCode)
+	s.mux.HandleFunc(assistantInterpretRoute, s.withSession(s.interpretAssistant))
+	s.mux.HandleFunc(assistantCommitRoute, s.withSession(s.draftCommitMessage))
 	s.mux.HandleFunc("GET /v1/me", s.withSession(s.me))
 	s.mux.HandleFunc("PATCH /v1/me", s.withSession(s.changeMe))
 	s.mux.HandleFunc("POST /v1/auth/logout", s.withSession(s.logout))
