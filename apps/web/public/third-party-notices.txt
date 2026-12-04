@@ -16,3 +16,16 @@ Copyright (c) 2021 Vitaly Rtishchev
 MIT License
 License text: /licenses/Mantine-MIT.txt
 Upstream: https://github.com/mantinedev/mantine
+
+@ffmpeg/core 0.12.10 (browser-only mode, loaded from CDN)
+Upstream source: https://github.com/ffmpegwasm/ffmpeg.wasm/tree/main/packages/core
+License details: https://ffmpegwasm.netlify.app/docs/faq/#what-is-the-license-of-ffmpegwasm
+
+Ansungtangmyun Bold (Nongshim)
+The Samtdi wordmark is rendered as vector artwork; no font file is distributed.
+Upstream and license: https://brand.nongshim.com/ansung/fonts/index
+
+Daegu Bukseongro Light and ExtraBold
+Copyright Jung-gu Office, Daegu Metropolitan City
+KOGL Type 1 (Attribution)
+Source and license: /licenses/Daegu-Bukseongro.md

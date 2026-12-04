@@ -1,0 +1,60 @@
+.dropdown,
+.projectSelect {
+  --glass-menu-fill: var(--bg);
+  --glass-menu-filter: none;
+  --glass-menu-stroke: color-mix(in srgb, var(--accent) 18%, var(--border));
+  --glass-menu-shadow: inset 0 1px 1px rgb(255 255 255 / 75%), 0 8px 24px rgb(31 35 40 / 12%);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  .dropdown,
+  .projectSelect {
+    --glass-menu-fill: color-mix(in srgb, var(--bg) 82%, transparent);
+    --glass-menu-filter: blur(8px);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .dropdown,
+  .projectSelect {
+    --glass-menu-fill: var(--bg);
+    --glass-menu-filter: none;
+    --glass-menu-stroke: var(--border);
+  }
+}
+
+.dropdown {
+  border: 1px solid var(--glass-menu-stroke);
+  border-radius: 10px;
+  background-color: var(--glass-menu-fill);
+  box-shadow: var(--glass-menu-shadow);
+  backdrop-filter: var(--glass-menu-filter);
+}
+
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  @media (hover: hover) {
+    .projectSelect,
+    .projectSelect::picker(select) {
+      appearance: base-select;
+    }
+
+    .projectSelect {
+      min-inline-size: min(12rem, 100%);
+      max-inline-size: min(18rem, 100%);
+    }
+
+    .projectSelect::picker(select) {
+      border: 1px solid var(--glass-menu-stroke);
+      border-radius: 10px;
+      padding: 4px;
+      background-color: var(--glass-menu-fill);
+      box-shadow: var(--glass-menu-shadow);
+      color: var(--text);
+      backdrop-filter: var(--glass-menu-filter);
+    }
+
+    .projectSelect option {
+      padding: 0.4rem 0.55rem;
+    }
+  }
+}

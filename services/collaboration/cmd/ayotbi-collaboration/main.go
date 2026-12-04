@@ -87,7 +87,8 @@ func linkLogtoIdentity(accountID, subject string) error {
 
 func storageSettings() collaboration.MaintenanceConfig {
 	return collaboration.MaintenanceConfig{
-		Git:               collaboration.GitConfig{Root: os.Getenv("AYOTBI_GIT_ROOT"), Executable: os.Getenv("AYOTBI_GIT_EXECUTABLE")},
+		Git: collaboration.GitConfig{Root: os.Getenv("AYOTBI_GIT_ROOT"), Executable: os.Getenv("AYOTBI_GIT_EXECUTABLE"),
+			Durable: os.Getenv("SAMTDI_DURABLE_GIT") == "1", Origin: os.Getenv("RENDER_EXTERNAL_URL")},
 		S3:                collaboration.S3Config{Bucket: os.Getenv("AYOTBI_S3_BUCKET"), Region: os.Getenv("AYOTBI_S3_REGION"), Endpoint: os.Getenv("AYOTBI_S3_ENDPOINT")},
 		AllowLoopbackHTTP: os.Getenv("AYOTBI_ALLOW_LOOPBACK_HTTP") == "1",
 	}
@@ -174,6 +175,10 @@ func run() error {
 		Git:                   storage.Git,
 		S3:                    storage.S3,
 		Logto:                 logtoSettings(),
+		InvitationEmail: collaboration.ProjectInvitationEmailConfig{
+			ResendAPIKey: os.Getenv("RESEND_API_KEY"),
+			From:         os.Getenv("SAMTDI_INVITE_EMAIL_FROM"),
+		},
 	})
 	if err != nil {
 		return err

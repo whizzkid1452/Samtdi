@@ -115,7 +115,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Redirect to the identity provider */
+                /** @description Redirect to the identity provider or to the invitation page for an existing web session */
                 303: {
                     headers: {
                         [name: string]: unknown;
@@ -2735,6 +2735,147 @@ export interface paths {
             };
         };
         put?: never;
+        /** Accept a one-time invitation as the signed-in invitee */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Invitation accepted */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AcceptedInvitation"];
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The invitation cannot be accepted or the request origin is invalid */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invitation is unavailable */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Redeem a one-time team invitation code as the signed-in invitee */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        code: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Team joined */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            workspace_id: string;
+                        };
+                    };
+                };
+                /** @description Invalid code format */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invitation unavailable for this verified account */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/native-versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getNativeGitHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project}/native-versions/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadNativeGitFile"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2931,6 +3072,11 @@ export interface components {
             expires_at: string;
             /** Format: uri */
             preview_url?: string;
+            /**
+             * @description Whether the email provider accepted the invitation for delivery. The invitation links are valid regardless of this status.
+             * @enum {string}
+             */
+            email_delivery: "accepted" | "unconfirmed" | "not_configured";
         };
         TeamWorkspace: {
             /** Format: uuid */
@@ -2946,6 +3092,8 @@ export interface components {
         WorkspacesResponse: {
             enabled: boolean;
             workspaces: components["schemas"]["TeamWorkspace"][];
+            /** @description The configured workspace mode accepts signed-in team invitation codes. */
+            join_by_code?: boolean;
         };
         WorkspaceMember: {
             id: string;
@@ -3054,6 +3202,8 @@ export interface components {
             /** Format: uri */
             accept_url?: string;
             expired: boolean;
+            /** @description One-time code returned only on creation; tied to the invitee's verified email. */
+            code?: string;
         };
         InvitationPreview: {
             title: string;
@@ -3061,6 +3211,9 @@ export interface components {
             kind: "project" | "workspace";
             /** @enum {string} */
             role: "owner" | "editor" | "reviewer" | "member";
+            return_to: string;
+        };
+        AcceptedInvitation: {
             return_to: string;
         };
         RenderSource: {
@@ -3073,6 +3226,28 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        NativeGitHistory: {
+            /** Format: uri */
+            origin: string;
+            branches: {
+                name: string;
+                head: string;
+            }[];
+            branch?: string;
+            commit?: string;
+            commits: {
+                id: string;
+                subject: string;
+                /** Format: date-time */
+                date: string;
+            }[];
+            files: {
+                path: string;
+                /** Format: int64 */
+                size: number;
+                lfs: boolean;
+            }[];
+        };
     };
     responses: never;
     parameters: never;
@@ -3081,4 +3256,70 @@ export interface components {
     pathItems: never;
 }
 export type $defs = Record<string, never>;
-export type operations = Record<string, never>;
+export interface operations {
+    getNativeGitHistory: {
+        parameters: {
+            query?: {
+                branch?: string;
+                commit?: string;
+            };
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Version history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NativeGitHistory"];
+                };
+            };
+            /** @description Project, branch or commit unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    downloadNativeGitFile: {
+        parameters: {
+            query: {
+                branch: string;
+                commit: string;
+                path: string;
+            };
+            header?: never;
+            path: {
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An original file from the selected version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description File unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+}

@@ -136,7 +136,7 @@ func (s *Server) lfsBatch(w http.ResponseWriter, r *http.Request, projectID stri
 		return
 	}
 
-	base := s.origin + "/git/" + projectID + ".git/info/lfs"
+	base := s.nativeGitOrigin() + "/git/" + projectID + ".git/info/lfs"
 	auth := map[string]string{"Authorization": r.Header.Get("Authorization")}
 	items := make([]lfsBatchItem, 0, len(input.Objects))
 	for _, object := range input.Objects {

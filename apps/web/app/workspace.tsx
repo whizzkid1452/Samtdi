@@ -1,10 +1,12 @@
 "use client";
 
+import { BrandWordmark } from "./brand-wordmark";
 import { Avatar, Button, Drawer, Popover } from "@mantine/core";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, describeError } from "../lib/api";
+import { clearIdentitySession } from "../lib/supabase-identity";
 import type { components } from "../lib/api-types";
 import { projectHref } from "../lib/routes";
 import { displayName, initials } from "../lib/people";
@@ -26,6 +28,7 @@ const WorkspaceContext = createContext<{
   refreshProjects: () => Promise<void>;
   teams: TeamWorkspace[];
   teamsEnabled: boolean;
+  joinByCode: boolean;
   refreshTeams: () => Promise<void>;
 } | null>(null);
 
@@ -44,8 +47,9 @@ export function Workspace({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [teams, setTeams] = useState<TeamWorkspace[]>([]);
   const [teamsEnabled, setTeamsEnabled] = useState(false);
+  const [joinByCode, setJoinByCode] = useState(false);
   const [error, setError] = useState("");
-  const [attempt, setAttempt] = useState(0);
+  const [sessionLoadAttempt, setSessionLoadAttempt] = useState(0);
   const [publicSignup, setPublicSignup] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
@@ -66,24 +70,26 @@ export function Workspace({ children }: { children: ReactNode }) {
         setProjects(visible);
         setTeams(spaces.workspaces);
         setTeamsEnabled(spaces.enabled);
+        setJoinByCode(spaces.join_by_code === true);
         setSession(account);
       } catch (cause) {
         if (request.signal.aborted) return;
         if (cause instanceof ApiError && cause.status === 401) {
-          setSession(null);
           try {
             const options = await api<components["schemas"]["WebAuthOptions"]>("/v1/auth/options", { signal: request.signal });
             if (!request.signal.aborted) setPublicSignup(options.public_signup);
           } catch (error) {
             if (!request.signal.aborted) setError(describeError(error));
           }
+
+          if (!request.signal.aborted) setSession(null);
         } else setError(describeError(cause));
       }
     }
 
     void load();
     return () => request.abort();
-  }, [attempt, isInvitation]);
+  }, [sessionLoadAttempt, isInvitation]);
 
   async function refreshProjects() {
     setProjects(await api<Project[]>("/v1/projects"));
@@ -93,6 +99,7 @@ export function Workspace({ children }: { children: ReactNode }) {
     const spaces = await api<WorkspacesResponse>("/v1/workspaces");
     setTeams(spaces.workspaces);
     setTeamsEnabled(spaces.enabled);
+    setJoinByCode(spaces.join_by_code === true);
     await refreshProjects();
   }
 
@@ -101,8 +108,12 @@ export function Workspace({ children }: { children: ReactNode }) {
     setError("");
     try {
       await api("/v1/auth/logout", { method: "POST" });
-      setSession(null);
+      await clearIdentitySession().catch(() => undefined);
+
       setProjects([]);
+      setPublicSignup(false);
+      setSession(undefined);
+      setSessionLoadAttempt((value) => value + 1);
       router.replace("/projects");
     } catch (cause) {
       setError(describeError(cause));
@@ -119,18 +130,18 @@ export function Workspace({ children }: { children: ReactNode }) {
 
     return <main className="login">
       <div className="login-content">
-        <p className="brand"><BrandMark />사맛디</p>
+        <p><Link href="/projects" className="brand" aria-label="사맛디 홈"><BrandMark /><BrandWordmark /></Link></p>
         <h1>음악을 함께 완성하는 공간</h1>
-        <p className="muted">{publicSignup ? "이메일을 인증하고 내 작업실에서 음악을 함께 검토하세요." :
+        <p className="muted">{publicSignup ? "누구나 가입해 내 작업실을 쓸 수 있어요. 팀에 참여하려면 초대 코드가 필요해요." :
           "초대받은 프로젝트에 로그인해 작업을 이어가세요."}</p>
         {session === null ? <Button component="a" className="login-action" href={login} onClick={(event) => {
           if (window.location.hash) event.currentTarget.href = "/v1/auth/login?" + new URLSearchParams({ return_to: target + window.location.hash });
         }}>로그인</Button> : error ? <>
           <p role="alert">{error}</p>
-          <button onClick={() => { setError(""); setAttempt((value) => value + 1); }}>다시 시도</button>
+          <button onClick={() => { setError(""); setSessionLoadAttempt((value) => value + 1); }}>다시 시도</button>
         </> : <p role="status">로그인 상태 확인 중</p>}
         {session === null && error && <p role="alert">{error}</p>}
-        {session === null && publicSignup && <p><a href="/v1/auth/signup?return_to=%2Fprojects">사맛디 계정 만들기</a></p>}
+        {session === null && publicSignup && <p><a href="/v1/auth/signup?return_to=%2Fprojects" onClick={() => { sessionStorage.setItem("samtdi:signup-intent", "1"); }}>사맛디 계정 만들기</a></p>}
       </div>
       <div className="login-art" aria-hidden="true"><BrandMark /></div>
     </main>;
@@ -147,7 +158,7 @@ export function Workspace({ children }: { children: ReactNode }) {
 
   const navigation = { pathname, projectId: project?.id, projects, workspace, selectWorkspace };
 
-  return <WorkspaceContext.Provider value={{ session, projects, refreshProjects, teams, teamsEnabled, refreshTeams }}>
+  return <WorkspaceContext.Provider value={{ session, projects, refreshProjects, teams, teamsEnabled, joinByCode, refreshTeams }}>
     <UploadProvider key={session.account_id} accountId={session.account_id}>
     <div className="workspace-shell">
       <aside className="workspace-sidebar">
@@ -209,7 +220,7 @@ function WorkspaceNavigation({ pathname, projectId, projects, workspace, selectW
   )).sort((left, right) => (right.updated_at ?? "").localeCompare(left.updated_at ?? "")).slice(0, 6);
 
   return <nav className="workspace-navigation" aria-label="주 메뉴">
-    <Link href="/projects" className="brand" onClick={close}><BrandMark />사맛디</Link>
+    <Link href="/projects" className="brand" aria-label="사맛디 홈" onClick={close}><BrandMark /><BrandWordmark /></Link>
     <WorkspacePicker selected={workspace} onSelect={selectWorkspace} />
     <Link className="workspace-link" href="/projects" aria-current={pathname === "/projects" ? "page" : undefined} onClick={close}>프로젝트</Link>
     <Link className="workspace-link" href="/work" aria-current={pathname === "/work" ? "page" : undefined} onClick={close}>내 작업</Link>

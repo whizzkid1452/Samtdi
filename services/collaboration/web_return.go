@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-var projectReturnPath = regexp.MustCompile(`^/projects/[a-fA-F0-9-]+(?:/(?:media(?:/[a-fA-F0-9-]+(?:/versions/[a-fA-F0-9-]+)?)?|tasks(?:/[a-fA-F0-9-]+)?|activity|settings))?$`)
+var projectReturnPath = regexp.MustCompile(`^/projects/[a-fA-F0-9-]+(?:/(?:media(?:/[a-fA-F0-9-]+(?:/versions/[a-fA-F0-9-]+)?)?|tasks(?:/[a-fA-F0-9-]+)?|activity|settings|versions))?$`)
 
 func safeWebReturn(raw string) bool {
 	if safeReviewReturn(raw) {
@@ -57,6 +57,10 @@ func safeWebReturnValue(key, value string) bool {
 	switch key {
 	case "workspace":
 		return value == "shared" || uuidPattern.MatchString(value)
+	case "branch":
+		return len(value) <= 160 && value != "" && !strings.ContainsAny(value, "\r\n\x00")
+	case "commit":
+		return gitOID.MatchString(value)
 	case "project", "version", "note", "task_note":
 		return uuidPattern.MatchString(value)
 	case "assignee":

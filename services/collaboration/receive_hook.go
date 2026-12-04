@@ -20,12 +20,13 @@ const (
 )
 
 type receiveScope struct {
-	ctx        context.Context
-	projectID  string
-	repository string
-	songID     string
-	role       Role
-	validated  chan string
+	ctx              context.Context
+	projectID        string
+	repository       string
+	songID           string
+	role             Role
+	allowMainUpdates bool
+	validated        chan string
 }
 
 type receiveGate struct {

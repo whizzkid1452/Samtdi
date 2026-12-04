@@ -27,3 +27,15 @@
 - Copyright (c) 2021 Vitaly Rtishchev
 - [원본](https://github.com/mantinedev/mantine)
 - MIT License. [라이선스 전문](apps/web/public/licenses/Mantine-MIT.txt)
+
+## FFmpeg WASM
+
+브라우저 전용 베타는 고정 버전의 [@ffmpeg/core 0.12.10](https://www.npmjs.com/package/@ffmpeg/core/v/0.12.10)을 CDN에서 실행합니다. [공식 소스](https://github.com/ffmpegwasm/ffmpeg.wasm/tree/main/packages/core), [FFmpeg 및 포함 외부 라이브러리의 라이선스 안내](https://ffmpegwasm.netlify.app/docs/faq/#what-is-the-license-of-ffmpegwasm)를 참고하세요. 코어의 원본 배포 파일은 수정하지 않습니다.
+
+## 안성탕면체
+
+사맛디 워드마크는 농심의 안성탕면체 Bold로 제작한 벡터 그래픽입니다. 폰트 파일은 포함하지 않습니다. [공식 배포 및 라이선스](https://brand.nongshim.com/ansung/fonts/index)
+
+## 대구북성로
+
+대구광역시 중구청 제작. [공공누리 제1유형 출처표시 및 서체 이용 안내](apps/web/public/licenses/Daegu-Bukseongro.md). Light와 ExtraBold 웹폰트를 포함하며, 비어 있는 한글 글리프는 시스템 글꼴로 표시합니다.

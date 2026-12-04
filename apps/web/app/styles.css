@@ -1,3 +1,5 @@
+@import "./brand-fonts.css";
+
 /* Keep legacy element rules below component styles in the cascade. */
 @layer native, mantine;
 
@@ -9,7 +11,8 @@
   --text: #1f2328;
   --muted: #59636e;
   --accent: #1a7138;
-  font-family: "Geist", "Noto Sans KR", system-ui, sans-serif;
+  --app-font-family: "Daegu Bukseongro", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  font-family: var(--app-font-family);
   background: var(--bg);
   color: var(--text);
 }
@@ -43,6 +46,7 @@ a { color: inherit; }
 .login { min-height: 100svh; display: grid; align-items: center; padding: clamp(1.5rem, 8vw, 8rem); }
 .login-content { max-width: 41rem; }
 .brand { font-weight: 800; font-size: 1.25rem; color: var(--accent); letter-spacing: -.025em; }
+.brand-wordmark { display: inline-block; width: auto; height: 1em; vertical-align: middle; }
 .login h1 { font-size: clamp(2rem, 6vw, 4.75rem); line-height: 1.1; letter-spacing: -.065em; margin: 1rem 0; }
 .muted { color: var(--muted); }
 .login-action { margin-top: 1rem; }
@@ -444,3 +448,21 @@ label { font-size: .9rem; color: var(--muted); }
 .board .task-card { background: #fffefa; border-color: #dedfd5; }
 .task-detail-drawer > .panel { border: 0; margin: 0; padding: 0; }
 .task-detail-drawer .task-detail-grid { grid-template-columns: minmax(0, 1fr); }
+
+
+.native-versions-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 14rem) minmax(0, 28rem);
+  gap: 0.75rem;
+}
+
+.native-version-file {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .native-versions-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

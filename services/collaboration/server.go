@@ -32,6 +32,7 @@ type Config struct {
 	S3                    S3Config
 	Renderer              RendererConfig
 	Logto                 LogtoConfig
+	InvitationEmail       ProjectInvitationEmailConfig
 }
 
 type Server struct {
@@ -51,6 +52,7 @@ type Server struct {
 	lfsSlots       chan struct{}
 	receive        *receiveGate
 	logto          *logtoClient
+	inviteMailer   *projectInvitationMailer
 }
 
 func NewServer(ctx context.Context, pool *pgxpool.Pool, config Config) (*Server, error) {
@@ -107,13 +109,20 @@ func NewServer(ctx context.Context, pool *pgxpool.Pool, config Config) (*Server,
 	if err != nil {
 		return nil, err
 	}
-	if config.PublicSignup && server.logto == nil {
-		return nil, errors.New("public signup requires Logto")
+	server.inviteMailer, err = newProjectInvitationMailer(config.InvitationEmail, client)
+	if err != nil {
+		return nil, err
 	}
 	if config.ProjectToolPath != "" {
 		server.projectTool, err = NewProjectTool(config.ProjectToolPath)
 		if err != nil {
 			return nil, err
+		}
+	}
+	if config.Git.Origin != "" {
+		gitOrigin, err := url.Parse(config.Git.Origin)
+		if err != nil || !validEndpoint(gitOrigin, config.AllowLoopbackHTTP) || gitOrigin.Path != "" || gitOrigin.ForceQuery {
+			return nil, errors.New("Git origin must be an HTTPS origin")
 		}
 	}
 	if config.Git.Root != "" || config.Git.Executable != "" {
@@ -138,7 +147,7 @@ func NewServer(ctx context.Context, pool *pgxpool.Pool, config Config) (*Server,
 		}
 	}
 	if config.Renderer != (RendererConfig{}) {
-		if server.receive == nil {
+		if server.receive == nil || server.git.durable {
 			return nil, errors.New("review rendering requires validated Git and object storage")
 		}
 		server.renderer, err = newReviewRenderer(config.Renderer)
@@ -185,12 +194,15 @@ func (s *Server) routes() {
 	s.webActivityRoutes()
 	s.webNotificationRoutes()
 	s.webExportRoutes()
-	if s.receive != nil {
+	if s.receive != nil && !s.git.durable {
 		s.reviewRoutes()
 		s.reviewMediaRoutes()
 		s.reviewWebRoutes()
 	}
 
+	if s.receive != nil {
+		s.nativeVersionRoutes()
+	}
 	if s.git != nil {
 		s.lfsSlots = make(chan struct{}, 4)
 		s.mux.HandleFunc("/git/{repository}/{operation...}", s.withGitSession(s.gitHTTP))
@@ -210,6 +222,7 @@ func (s *Server) routes() {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	s.mux.HandleFunc("GET /v1/auth/invitations/{token}", s.webInvitationPreview)
+	s.mux.HandleFunc("POST /v1/auth/invitations/{token}", s.withSession(s.acceptWebInvitation))
 	s.mux.HandleFunc("GET /v1/auth/options", s.webAuthOptions)
 	s.mux.HandleFunc("GET /v1/auth/signup", s.beginLogin)
 	s.mux.HandleFunc("GET /v1/auth/login", s.beginLogin)

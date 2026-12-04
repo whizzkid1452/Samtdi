@@ -46,11 +46,12 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request, session Session)
 	}
 
 	token := randomToken()
-	var id string
+	var id, projectTitle string
 	var expires time.Time
 	err = tx.QueryRow(ctx, `INSERT INTO invitations (token_hash, project_id, email, role, expires_at)
- VALUES ($1, $2, $3, $4, now() + interval '7 days') RETURNING id::text, expires_at`,
-		tokenHash(token), projectID, email, input.Role).Scan(&id, &expires)
+ VALUES ($1, $2, $3, $4, now() + interval '7 days')
+ RETURNING id::text, expires_at, (SELECT title FROM projects WHERE id = $2)`,
+		tokenHash(token), projectID, email, input.Role).Scan(&id, &expires, &projectTitle)
 	if err != nil {
 		internal(w, "insert_invite", err)
 		return
@@ -64,8 +65,14 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request, session Session)
 		return
 	}
 
+	previewURL := s.origin + "/invite/" + token
+	emailDelivery := s.inviteMailer.deliver(ctx, projectInvitationEmail{
+		id: id, recipient: email, projectTitle: projectTitle, previewURL: previewURL,
+	})
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"id": id, "expires_at": expires, "preview_url": s.origin + "/invite/" + token, "accept_url": s.origin + "/v1/auth/login?invite=" + url.QueryEscape(token),
+		"id": id, "expires_at": expires, "preview_url": previewURL,
+		"accept_url":     s.origin + "/v1/auth/login?invite=" + url.QueryEscape(token),
+		"email_delivery": emailDelivery,
 	})
 }
 
@@ -129,23 +136,20 @@ func (s *Server) webInvitationPreview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var preview webInvitationPreview
-	var projectID string
+	var grant invitationGrant
 	hash := tokenHash(token)
 	err := s.pool.QueryRow(r.Context(), `SELECT p.id::text,p.title,i.role::text
  FROM invitations i JOIN projects p ON p.id=i.project_id WHERE i.token_hash=$1 AND i.expires_at>now()
  AND i.accepted_by IS NULL AND i.revoked_at IS NULL AND p.archived_at IS NULL`, hash).
-		Scan(&projectID, &preview.Title, &preview.Role)
+		Scan(&grant.projectID, &preview.Title, &preview.Role)
 	if err == nil {
 		preview.Kind = "project"
-		preview.ReturnTo = "/projects/" + projectID + "/media"
-	} else if errors.Is(err, pgx.ErrNoRows) && s.logto != nil {
-		var workspaceID string
+	} else if errors.Is(err, pgx.ErrNoRows) && s.workspacesEnabled() {
 		err = s.pool.QueryRow(r.Context(), `SELECT w.id::text,w.requested_name
  FROM workspace_invitations i JOIN workspaces w ON w.id=i.workspace_id WHERE i.token_hash=$1 AND i.expires_at>now()
  AND i.accepted_by IS NULL AND i.revoked_at IS NULL AND w.active AND NOT w.personal`, hash).
-			Scan(&workspaceID, &preview.Title)
+			Scan(&grant.workspaceID, &preview.Title)
 		preview.Kind, preview.Role = "workspace", "member"
-		preview.ReturnTo = "/projects?workspace=" + workspaceID
 	}
 
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -156,5 +160,42 @@ func (s *Server) webInvitationPreview(w http.ResponseWriter, r *http.Request) {
 		internal(w, "preview_invitation", err)
 		return
 	}
+
+	preview.ReturnTo = grant.returnTo()
 	writeJSON(w, http.StatusOK, preview)
+}
+
+func (s *Server) acceptWebInvitation(w http.ResponseWriter, r *http.Request, session Session) {
+	token := r.PathValue("token")
+	if !tokenPattern.MatchString(token) {
+		problem(w, http.StatusNotFound, "invitation_not_found")
+		return
+	}
+
+	ctx := r.Context()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		internal(w, "begin_invitation_redemption", err)
+		return
+	}
+	defer tx.Rollback(ctx)
+
+	hash := tokenHash(token)
+	grant, err := s.lockInvitation(ctx, tx, hash, session.Email)
+	if err == nil {
+		err = s.redeemInvitation(ctx, tx, hash, grant, session.AccountID, session.subject)
+	}
+	if errors.Is(err, errInvitationRejected) {
+		problem(w, http.StatusForbidden, "invitation_rejected")
+		return
+	}
+	if err == nil {
+		err = tx.Commit(ctx)
+	}
+	if err != nil {
+		writeWebError(w, "accept_invitation", err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"return_to": grant.returnTo()})
 }
