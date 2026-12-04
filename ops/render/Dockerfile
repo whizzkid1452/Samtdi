@@ -1,8 +1,9 @@
 FROM debian:bookworm-slim AS project-tool
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates cmake g++ git ninja-build
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates clang-16 cmake git libstdc++-12-dev ninja-build
+ENV CC=clang-16 CXX=clang++-16
 WORKDIR /ayotbi
 # Pin the same Ayotbi source used to validate project documents and LFS references.
-RUN git init && git fetch --depth=1 https://github.com/whizzkid1452/Ayotbi.git 1d7404d1e5c1551ae310bc86a521c254ca8aeb82 && git checkout --detach FETCH_HEAD
+RUN git init && git fetch --depth=1 https://github.com/whizzkid1452/Ayotbi.git 93f11c7565796ea34dacf38d57430185ceca2ba4 && git checkout --detach FETCH_HEAD
 RUN cmake -S . -B build -G Ninja -DAYOTBI_BUILD_DESKTOP=OFF -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release && \
     cmake --build build --target ayotbi-project --parallel 2
 
