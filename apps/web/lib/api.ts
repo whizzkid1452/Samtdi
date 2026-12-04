@@ -27,6 +27,12 @@ export function describeError(error: unknown) {
       project_member_identity_link_required: "기존 프로젝트 멤버의 로그인 계정을 먼저 연결해 주세요.",
       project_member_workspace_required: "프로젝트 멤버 모두를 대상 작업공간에 먼저 추가해 주세요.",
       registered_user_not_found: "가입한 계정을 찾을 수 없습니다. 이메일을 확인해 주세요.",
+      assistant_daily_limit: "오늘 AI 사용 한도에 도달했습니다.",
+      assistant_unavailable: "지금은 AI를 사용할 수 없습니다.",
+      assistant_provider_unavailable: "AI가 응답하지 않았습니다. 다시 시도해 주세요.",
+      invalid_commit_message: "AI 요약을 읽을 수 없습니다. 다시 시도해 주세요.",
+      version_summary_pending: "팀원이 요약을 생성 중입니다. 잠시 후 다시 확인해 주세요.",
+      version_summary_diff_unavailable: "이 버전의 음악 변경을 비교할 수 없습니다.",
       workspace_required: "프로젝트를 만들 작업공간을 선택해 주세요.",
     };
     if (messages[error.code]) return messages[error.code];

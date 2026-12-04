@@ -7,6 +7,7 @@ import { api, describeError } from "../lib/api";
 import type { components } from "../lib/api-types";
 import { projectHref } from "../lib/routes";
 import { EmptyState, InlineError } from "./request-states";
+import { NativeVersionSummary } from "./native-version-summary";
 
 type History = components["schemas"]["NativeGitHistory"];
 
@@ -82,6 +83,9 @@ function NativeVersionContent({ projectId, branch, commit }: { projectId: string
             value={selectedID} allowDeselect={false}
             onChange={(value) => { if (value) selectVersion(selectedBranch, value); }} />
         </div>
+        <NativeVersionSummary
+          endpoint={apiPath + "/summary?" + new URLSearchParams({ branch: selectedBranch, commit: selectedID })}
+        />
         <section aria-label="커밋 파일">
           <h3>파일</h3>
           {selectedCommit && <p className="muted"><time dateTime={selectedCommit.date}>

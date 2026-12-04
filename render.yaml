@@ -12,6 +12,16 @@ services:
     envVars:
       - key: SAMTDI_PUBLIC_SIGNUP
         value: "true"
+      - key: DASHSCOPE_API_KEY
+        sync: false
+      - key: AYOTBI_QWEN_BASE_URL
+        sync: false
+      - key: AYOTBI_QWEN_MODEL
+        value: "qwen3.8-flash"
+      - key: AYOTBI_QWEN_DAILY_LIMIT
+        value: "100"
+      - key: AYOTBI_QWEN_ACCOUNT_DAILY_LIMIT
+        value: "10"
       - key: AYOTBI_DATABASE_URL
         sync: false
       - key: AYOTBI_ORIGIN
