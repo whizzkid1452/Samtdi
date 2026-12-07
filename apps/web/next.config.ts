@@ -9,7 +9,6 @@ const config: NextConfig = {
 
     return [
       { source: "/v1/:path*", destination: `${apiOrigin}/v1/:path*` },
-      { source: "/v2/assistant/interpret", destination: `${apiOrigin}/v2/assistant/interpret` },
       { source: "/git/:path*", destination: `${apiOrigin}/git/:path*` },
       { source: "/review/:path*", destination: `${apiOrigin}/review/:path*` },
       { source: "/review-assets/:path*", destination: `${apiOrigin}/review-assets/:path*` },
