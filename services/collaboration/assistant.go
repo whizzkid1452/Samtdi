@@ -175,12 +175,16 @@ func (s *Server) interpretAssistant(w http.ResponseWriter, r *http.Request, sess
 		problem(w, http.StatusBadRequest, "invalid_text")
 		return
 	}
+	s.completeAssistant(w, r, session, assistantPrompt, text, 1500)
+}
+
+func (s *Server) completeAssistant(w http.ResponseWriter, r *http.Request, session Session, prompt, text string, maxTokens int) {
 	if !s.allowAssistantRequest(w, r, session) {
 		return
 	}
 
 	started := time.Now()
-	intent, err := s.qwen.complete(r.Context(), assistantPrompt, text, 1500)
+	intent, err := s.qwen.complete(r.Context(), prompt, text, maxTokens)
 	outcome, status := assistantProviderOutcome(err)
 	s.observeAssistantProvider(w, r, outcome, status, time.Since(started))
 	if err != nil {
