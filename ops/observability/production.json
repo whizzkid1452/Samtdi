@@ -1,0 +1,223 @@
+{
+  "uid": "ayotsam-production",
+  "title": "어엿비 · 사맛디 운영 진단",
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 2,
+  "tags": [
+    "production",
+    "ayotbi",
+    "samtdi"
+  ],
+  "refresh": "1m",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "loki",
+        "label": "Loki",
+        "type": "datasource",
+        "query": "loki",
+        "hide": 0,
+        "refresh": 1,
+        "regex": "/^grafanacloud-.*-logs$/"
+      },
+      {
+        "name": "request",
+        "label": "요청 ID",
+        "type": "textbox",
+        "query": ".*",
+        "current": {
+          "text": ".*",
+          "value": ".*"
+        }
+      },
+      {
+        "name": "session",
+        "label": "어엿비 세션 ID",
+        "type": "textbox",
+        "query": ".*",
+        "current": {
+          "text": ".*",
+          "value": ".*"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "두 제품의 요청 타임라인",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 11
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          },
+          "refId": "A",
+          "expr": "{environment=\"production\",service_name=~\"ayotbi|samtdi\"} | json | __error__=\"\" | request_id=~\"${request:raw}\"",
+          "queryType": "range",
+          "editorMode": "code"
+        }
+      ],
+      "description": "위에 요청 ID를 넣으면 어엿비와 사맛디의 로그를 함께 조회합니다. 오프라인에서 전송된 앱 이벤트는 JSON의 ts에 원래 시각이 표시됩니다.",
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "showCommonLabels": false,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      }
+    },
+    {
+      "id": 2,
+      "title": "사맛디 API 4xx·5xx",
+      "type": "timeseries",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          },
+          "refId": "A",
+          "expr": "sum by (route) (count_over_time({environment=\"production\",service_name=\"samtdi\"} | json | __error__=\"\" | stage=\"api_response\" | http_status >= 400 | __error__=\"\" [5m]))",
+          "queryType": "range",
+          "editorMode": "code",
+          "legendFormat": "{{route}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "사맛디 API p95 지연",
+      "type": "timeseries",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 11,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          },
+          "refId": "A",
+          "expr": "quantile_over_time(0.95, {environment=\"production\",service_name=\"samtdi\"} | json | __error__=\"\" | stage=\"api_response\" | unwrap duration_ms | __error__=\"\" [5m]) by (route)",
+          "queryType": "range",
+          "editorMode": "code",
+          "legendFormat": "{{route}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "사맛디 AI 요청과 모델 호출",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 12,
+        "h": 12
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          },
+          "refId": "A",
+          "expr": "{environment=\"production\",service_name=\"samtdi\"} | json | __error__=\"\" | route=~\"POST /v1/assistant/.*\" | request_id=~\"${request:raw}\"",
+          "queryType": "range",
+          "editorMode": "code"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "showCommonLabels": false,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      }
+    },
+    {
+      "id": 5,
+      "title": "어엿비 세션 실패",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 19,
+        "w": 12,
+        "h": 12
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          },
+          "refId": "A",
+          "expr": "{environment=\"production\",service_name=\"ayotbi\"} | json | __error__=\"\" | session_id=~\"${session:raw}\" | outcome=~\"error|unknown|rejected\" | request_id=~\"${request:raw}\"",
+          "queryType": "range",
+          "editorMode": "code"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "showCommonLabels": false,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      }
+    }
+  ]
+}

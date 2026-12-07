@@ -55,8 +55,10 @@ func (metrics *serviceMetrics) snapshot() map[string]routeCounters {
 
 type responseStatus struct {
 	http.ResponseWriter
-	status int
-	bytes  uint64
+	status         int
+	bytes          uint64
+	errorCode      string
+	providerCalled bool
 }
 
 func (tracked *responseStatus) Unwrap() http.ResponseWriter { return tracked.ResponseWriter }
@@ -93,9 +95,36 @@ func (s *Server) serveObserved(w http.ResponseWriter, r *http.Request) {
 	if route == "" {
 		route = "unmatched"
 	}
-	s.metrics.record(route, status, elapsed, observed.bytes)
+	if route != diagnosticsRoute {
+		s.metrics.record(route, status, elapsed, observed.bytes)
+	}
 	if status >= 400 {
 		slog.Info("collaboration response", "request_id", requestID, "route", route, "status", status, "duration_ms", elapsed.Milliseconds())
+	}
+	if s.diagnostics != nil && route != diagnosticsRoute && route != "GET /healthz" &&
+		route != "GET /readyz" && route != "GET /livez" && route != "unmatched" {
+		event := map[string]any{"stage": "api_response", "request_id": requestID, "route": route,
+			"http_status": status, "duration_ms": elapsed.Milliseconds()}
+		if observed.errorCode != "" {
+			event["error_code"] = observed.errorCode
+		}
+		if route == assistantInterpretRoute || route == assistantCommitRoute {
+			event["model_called"] = observed.providerCalled
+		}
+		s.diagnostics.observe(event)
+	}
+}
+
+func (s *Server) observeAssistantProvider(w http.ResponseWriter, r *http.Request, outcome string, status int, elapsed time.Duration) {
+	if observed, ok := w.(*responseStatus); ok {
+		observed.providerCalled = true
+	}
+	requestID := w.Header().Get("X-Request-ID")
+	slog.Info("assistant provider response", "request_id", requestID, "outcome", outcome,
+		"http_status", status, "duration_ms", elapsed.Milliseconds())
+	if s.diagnostics != nil {
+		s.diagnostics.observe(map[string]any{"stage": "model_response", "request_id": requestID, "route": r.Pattern,
+			"outcome": outcome, "http_status": status, "duration_ms": elapsed.Milliseconds()})
 	}
 }
 

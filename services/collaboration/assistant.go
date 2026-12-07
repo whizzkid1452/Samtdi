@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -183,8 +182,7 @@ func (s *Server) interpretAssistant(w http.ResponseWriter, r *http.Request, sess
 	started := time.Now()
 	intent, err := s.qwen.complete(r.Context(), assistantPrompt, text, 1500)
 	outcome, status := assistantProviderOutcome(err)
-	slog.Info("assistant provider response", "request_id", w.Header().Get("X-Request-ID"),
-		"outcome", outcome, "http_status", status, "duration_ms", time.Since(started).Milliseconds())
+	s.observeAssistantProvider(w, r, outcome, status, time.Since(started))
 	if err != nil {
 		problem(w, http.StatusBadGateway, "assistant_provider_unavailable")
 		return

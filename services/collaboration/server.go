@@ -34,6 +34,7 @@ type Config struct {
 	Logto                 LogtoConfig
 	InvitationEmail       ProjectInvitationEmailConfig
 	Assistant             AssistantConfig
+	Diagnostics           DiagnosticsConfig
 }
 
 type Server struct {
@@ -55,6 +56,7 @@ type Server struct {
 	logto          *logtoClient
 	inviteMailer   *projectInvitationMailer
 	qwen           *qwenClient
+	diagnostics    *diagnosticSink
 }
 
 func NewServer(ctx context.Context, pool *pgxpool.Pool, config Config) (*Server, error) {
@@ -163,11 +165,21 @@ func NewServer(ctx context.Context, pool *pgxpool.Pool, config Config) (*Server,
 		slog.Warn("assistant configuration disabled", "reason", err.Error())
 	}
 
+	server.diagnostics, err = newDiagnosticSink(config.Diagnostics, config.AllowLoopbackHTTP)
+	if err != nil {
+		slog.Warn("production diagnostics disabled", "reason", err.Error())
+	}
+
 	server.routes()
 	return server, nil
 }
 
 func (s *Server) Close() error {
+	if s.diagnostics != nil {
+		s.diagnostics.cancel()
+		<-s.diagnostics.done
+	}
+
 	if s.receive == nil {
 		return nil
 	}
@@ -215,6 +227,7 @@ func (s *Server) routes() {
 		s.mux.HandleFunc("/git/{repository}/{operation...}", s.withGitSession(s.gitHTTP))
 	}
 
+	s.mux.HandleFunc(diagnosticsRoute, s.uploadDiagnostics)
 	s.mux.HandleFunc("GET /v1/operations", s.withSession(s.operations))
 	s.mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "alive"})
@@ -274,6 +287,9 @@ type failure struct {
 }
 
 func problem(w http.ResponseWriter, status int, code string) {
+	if observed, ok := w.(*responseStatus); ok {
+		observed.errorCode = code
+	}
 	writeJSON(w, status, failure{Error: code})
 }
 
