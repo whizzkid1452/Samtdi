@@ -9,7 +9,10 @@ import (
 	"unicode/utf8"
 )
 
-const assistantCommandsRoute = "POST /v2/assistant/interpret"
+const (
+	assistantCommandsRoute   = "POST /v1/assistant/commands"
+	assistantCommandsV2Route = "POST /v2/assistant/interpret"
+)
 
 const assistantCommandsPrompt = `Interpret the user's Korean request for the Ayotbi DAW using only the supplied app command catalogue.
 Return JSON with kind (commands, clarify or unsupported), message and commands. Each command is {name, argumentsJson}, where argumentsJson encodes a JSON object.

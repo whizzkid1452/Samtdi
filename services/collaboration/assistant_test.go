@@ -12,6 +12,22 @@ import (
 	"golang.org/x/oauth2"
 )
 
+func TestAssistantCommandRoutesRequireSession(t *testing.T) {
+	server := &Server{mux: http.NewServeMux()}
+	server.routes()
+
+	for _, path := range []string{"/v1/assistant/commands", "/v2/assistant/interpret", "/v1/assistant/interpret"} {
+		t.Run(path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			server.mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`)))
+
+			if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"authentication_required"`) {
+				t.Fatalf("unexpected response %d: %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
 func TestHostedAssistantSessionAndLimits(t *testing.T) {
 	pool := integrationPool(t)
 	const summary = `{"totalChanges":2,"groups":[{"kind":"track","action":"modified","property":"gainDb","count":2}]}`

@@ -108,7 +108,8 @@ func (s *Server) serveObserved(w http.ResponseWriter, r *http.Request) {
 		if observed.errorCode != "" {
 			event["error_code"] = observed.errorCode
 		}
-		if route == assistantInterpretRoute || route == assistantCommandsRoute || route == assistantCommitRoute {
+		if route == assistantInterpretRoute || route == assistantCommandsRoute ||
+			route == assistantCommandsV2Route || route == assistantCommitRoute {
 			event["model_called"] = observed.providerCalled
 		}
 		s.diagnostics.observe(event)
