@@ -50,3 +50,9 @@ services:
         sync: false
       - key: AWS_EC2_METADATA_DISABLED
         value: "true"
+      - key: SAMTDI_LOKI_URL
+        sync: false
+      - key: SAMTDI_LOKI_USERNAME
+        sync: false
+      - key: SAMTDI_LOKI_TOKEN
+        sync: false

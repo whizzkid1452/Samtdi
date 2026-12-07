@@ -200,6 +200,7 @@ func run() error {
 		PublicSignup:          os.Getenv("SAMTDI_PUBLIC_SIGNUP") == "true",
 		ProjectToolPath:       os.Getenv("AYOTBI_PROJECT_TOOL"),
 		Assistant:             assistant,
+		Diagnostics:           collaboration.DiagnosticsConfig{URL: os.Getenv("SAMTDI_LOKI_URL"), Username: os.Getenv("SAMTDI_LOKI_USERNAME"), Token: os.Getenv("SAMTDI_LOKI_TOKEN")},
 		ReceiveHookExecutable: executable,
 		Renderer:              collaboration.RendererConfig{Executable: os.Getenv("AYOTBI_RENDER_WORKER"), PluginRegistry: os.Getenv("AYOTBI_RENDER_PLUGIN_REGISTRY")},
 		Git:                   storage.Git,

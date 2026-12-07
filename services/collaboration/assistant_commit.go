@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
@@ -119,8 +118,7 @@ func (s *Server) completeChangeMessage(w http.ResponseWriter, r *http.Request, c
 	started := time.Now()
 	content, err := s.qwen.complete(r.Context(), commitMessagePrompt, changes.promptInput(), 256)
 	outcome, status := assistantProviderOutcome(err)
-	slog.Info("assistant provider response", "request_id", w.Header().Get("X-Request-ID"),
-		"outcome", outcome, "http_status", status, "duration_ms", time.Since(started).Milliseconds())
+	s.observeAssistantProvider(w, r, outcome, status, time.Since(started))
 	if err != nil {
 		return commitMessage{}, webProblem{http.StatusBadGateway, "assistant_provider_unavailable"}
 	}
