@@ -27,7 +27,17 @@ Git 번들은 압축 후 프로젝트당 32 MiB까지 지원하고 LFS 프로토
 
 ## 어엿비 AI와 버전 요약
 
-Render의 `samtdi-collaboration`에 `DASHSCOPE_API_KEY`와 키가 속한 Model Studio의 `AYOTBI_QWEN_BASE_URL`을 설정한다. URL은 `/compatible-mode/v1`까지 입력한다. 서비스 전체와 계정별 UTC 일일 한도는 `AYOTBI_QWEN_DAILY_LIMIT`(기본 100회), `AYOTBI_QWEN_ACCOUNT_DAILY_LIMIT`(기본 10회)이다. 어엿비의 AI 편집·커밋 제안과 웹의 새 버전 요약이 같은 한도를 쓴다. 저장한 요약은 모델 없이 조회할 수 있다.
+맥 미니에서 Ollama로 추론할 때는 Ollama를 루프백에 두고 [인증 프록시 설정](../ops/ollama/Caddyfile)을 사용한다. 맥 미니에서 생성한 32바이트 무작위 토큰을 `SAMTDI_OLLAMA_TOKEN`으로 프록시 프로세스에 전달하고, 사용하는 HTTPS 터널을 루프백의 프록시 포트 11435에 연결한다. 전용 호스트 이름을 사용한다. 서버는 인증된 `POST /v1/chat/completions`만 Ollama로 전달한다.
+
+Render의 `samtdi-collaboration`에서 다음 세 변수를 한 번에 저장하고 배포한다. HTTPS 주소는 외부에서 인증 및 추론 검증을 마친 뒤 입력한다.
+
+| 환경 변수 | 맥 미니 설정 |
+| --- | --- |
+| `AYOTBI_QWEN_BASE_URL` | 터널의 고정 HTTPS 주소 뒤에 `/v1`을 붙인 값 |
+| `AYOTBI_QWEN_MODEL` | `qwen3:4b` |
+| `DASHSCOPE_API_KEY` | 프록시의 `SAMTDI_OLLAMA_TOKEN`과 동일한 비밀값 |
+
+Model Studio를 사용하는 배포는 위 세 변수를 해당 리전의 호환 API 주소, 모델 ID 및 발급받은 API 키로 설정한다. 서비스 전체와 계정별 UTC 일일 한도는 `AYOTBI_QWEN_DAILY_LIMIT`(기본 100회), `AYOTBI_QWEN_ACCOUNT_DAILY_LIMIT`(기본 10회)이다. 어엿비의 AI 편집·커밋 제안과 웹의 새 버전 요약이 같은 한도를 쓴다. 저장한 요약은 모델 없이 조회할 수 있다.
 
 배포 후 어엿비를 사맛디 계정에 연결한다. 먼저 웹에서 계정을 만든 뒤 어엿비의 협업 계정에서 같은 계정으로 로그인한다. AI 채팅의 Auto (Qwen)에서 트랙 게인 변경을 미리 보고 적용·취소한다. 사맛디의 **프로젝트 → 어엿비 버전**에서 커밋을 골라 편집자가 요약을 생성하고, 다른 리뷰어 계정에서 같은 요약을 확인한다. 운영 확인에는 변경이 있는 두 번째 커밋을 사용한다. 첫 커밋과 음악 변경이 없는 커밋은 모델을 호출하지 않는다.
 
