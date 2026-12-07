@@ -1,0 +1,23 @@
+{
+	admin off
+	persist_config off
+}
+
+http://127.0.0.1:11435 {
+	bind 127.0.0.1
+	@completion {
+		method POST
+		path /v1/chat/completions
+		header Authorization "Bearer {env.SAMTDI_OLLAMA_TOKEN}"
+		expression `{env.SAMTDI_OLLAMA_TOKEN} != ""`
+	}
+	handle @completion {
+		reverse_proxy 127.0.0.1:11434 {
+			header_up -Authorization
+			header_up Host 127.0.0.1:11434
+		}
+	}
+	handle {
+		respond 403
+	}
+}

@@ -17,7 +17,7 @@ services:
       - key: AYOTBI_QWEN_BASE_URL
         sync: false
       - key: AYOTBI_QWEN_MODEL
-        value: "qwen3.8-flash"
+        sync: false
       - key: AYOTBI_QWEN_DAILY_LIMIT
         value: "100"
       - key: AYOTBI_QWEN_ACCOUNT_DAILY_LIMIT
