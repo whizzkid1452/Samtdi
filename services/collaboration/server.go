@@ -250,6 +250,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/native/authorize", s.beginLogin)
 	s.mux.HandleFunc("POST /v1/native/token", s.exchangeNativeCode)
 	s.mux.HandleFunc(assistantInterpretRoute, s.withSession(s.interpretAssistant))
+	s.mux.HandleFunc(assistantCommandsRoute, s.withSession(s.interpretAssistantCommands))
 	s.mux.HandleFunc(assistantCommitRoute, s.withSession(s.draftCommitMessage))
 	s.mux.HandleFunc("GET /v1/me", s.withSession(s.me))
 	s.mux.HandleFunc("PATCH /v1/me", s.withSession(s.changeMe))
