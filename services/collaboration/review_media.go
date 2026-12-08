@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -114,6 +115,23 @@ func (s *Server) queueReviewMedia(w http.ResponseWriter, r *http.Request, sessio
 
 	settings := reviewRenderSettings{BeginSeconds: input.Begin, EndSeconds: input.End, SampleRateHz: 48000,
 		BitDepth: 16, Channels: 2, BlockSize: 256, TimeoutSeconds: 480, Stems: []string{}}
+	rate := float64(settings.SampleRateHz)
+	firstFrame := int64(math.Round(settings.BeginSeconds * rate))
+	endFrame := int64(math.Round(settings.EndSeconds * rate))
+	if endFrame <= firstFrame {
+		problem(w, http.StatusBadRequest, "invalid_review_render")
+		return
+	}
+
+	const wavHeaderBudget = 4096
+	wavSize := (endFrame-firstFrame)*int64(settings.Channels*(settings.BitDepth/8)) + wavHeaderBudget
+	if store, ok := s.blobs.(*s3Store); ok && wavSize > store.objectLimit() {
+		problem(w, http.StatusRequestEntityTooLarge, "review_render_too_large")
+		return
+	}
+
+	settings.BeginSeconds = float64(firstFrame) / rate
+	settings.EndSeconds = float64(endFrame) / rate
 	encoded, err := json.Marshal(settings)
 	if err != nil {
 		internal(w, "encode_render_settings", err)

@@ -40,7 +40,6 @@ func scanReview(row pgx.Row) (review, error) {
 type reviewProject struct {
 	id   string
 	role Role
-	view gitView
 }
 
 type reviewProjectHandler func(http.ResponseWriter, *http.Request, Session, reviewProject)
@@ -53,12 +52,6 @@ func (s *Server) withReviewProject(handler reviewProjectHandler) http.HandlerFun
 			return
 		}
 
-		folder, err := s.git.repository(r.Context(), projectID)
-		if err != nil {
-			internal(w, "review_repository", err)
-			return
-		}
-
 		ctx, cancel := context.WithTimeout(r.Context(), receiveValidationTimeout)
 		defer cancel()
 		deadline, _ := ctx.Deadline()
@@ -66,20 +59,39 @@ func (s *Server) withReviewProject(handler reviewProjectHandler) http.HandlerFun
 		_ = response.SetReadDeadline(deadline)
 		_ = response.SetWriteDeadline(deadline)
 
-		handler(w, r.WithContext(ctx), session, reviewProject{id: projectID, role: role, view: gitView{repositories: s.git, directory: folder}})
+		handler(w, r.WithContext(ctx), session, reviewProject{id: projectID, role: role})
+	})
+}
+
+func (s *Server) openReviewView(ctx context.Context, db rowQuerier, projectID string) (gitView, func(), error) {
+	repositories, folder, cleanup, err := s.openNativeRepository(ctx, db, projectID)
+	return gitView{repositories: repositories, directory: folder}, cleanup, err
+}
+
+func (s *Server) withReviewReadSlot(handler reviewProjectHandler) http.HandlerFunc {
+	return s.withReviewProject(func(w http.ResponseWriter, r *http.Request, session Session, project reviewProject) {
+		select {
+		case s.git.slots <- struct{}{}:
+			defer func() { <-s.git.slots }()
+		default:
+			problem(w, http.StatusServiceUnavailable, "git_busy")
+			return
+		}
+
+		handler(w, r, session, project)
 	})
 }
 
 func (s *Server) reviewRoutes() {
 	prefix := "/v1/projects/{project}/reviews"
 	detail := prefix + "/{review}"
-	s.mux.HandleFunc("GET "+prefix, s.withReviewProject(s.listReviews))
+	s.mux.HandleFunc("GET "+prefix, s.withReviewReadSlot(s.listReviews))
 	s.mux.HandleFunc("POST "+prefix, s.withReviewProject(s.createReview))
-	s.mux.HandleFunc("GET "+detail, s.withReviewProject(s.getReview))
-	s.mux.HandleFunc("GET "+detail+"/diff", s.withReviewProject(s.reviewDiff))
+	s.mux.HandleFunc("GET "+detail, s.withReviewReadSlot(s.getReview))
+	s.mux.HandleFunc("GET "+detail+"/diff", s.withReviewReadSlot(s.reviewDiff))
 	s.mux.HandleFunc("GET "+detail+"/comments", s.withReviewProject(s.listReviewComments))
 	s.mux.HandleFunc("POST "+detail+"/comments", s.withReviewProject(s.createReviewComment))
-	s.mux.HandleFunc("POST "+detail+"/validate", s.withReviewProject(s.validateReview))
+	s.mux.HandleFunc("POST "+detail+"/validate", s.withReviewReadSlot(s.validateReview))
 	s.mux.HandleFunc("POST "+detail+"/merge", s.withReviewProject(s.mergeReview))
 }
 
@@ -172,14 +184,23 @@ func (s *Server) listReviews(w http.ResponseWriter, r *http.Request, _ Session, 
 		internal(w, "read_reviews", err)
 		return
 	}
-	refs, err := listReviewRefs(ctx, project.view)
+
+	// Read review rows first so the restored bundle contains every pin they reference.
+	view, cleanup, err := s.openReviewView(ctx, s.pool, project.id)
+	if err != nil {
+		internal(w, "review_repository", err)
+		return
+	}
+	defer cleanup()
+
+	refs, err := listReviewRefs(ctx, view)
 	if err != nil {
 		internal(w, "review_refs", err)
 		return
 	}
 
 	for i := range reviews {
-		if err := s.hydrateReview(ctx, project.view, refs, &reviews[i]); err != nil {
+		if err := s.hydrateReview(ctx, view, refs, &reviews[i]); err != nil {
 			internal(w, "review_state", err)
 			return
 		}
@@ -189,15 +210,23 @@ func (s *Server) listReviews(w http.ResponseWriter, r *http.Request, _ Session, 
 }
 
 func (s *Server) getReview(w http.ResponseWriter, r *http.Request, _ Session, project reviewProject) {
-	result, err := readReview(r.Context(), s.pool, project.id, r.PathValue("review"))
+	ctx := r.Context()
+	result, err := readReview(ctx, s.pool, project.id, r.PathValue("review"))
 	if err != nil {
 		reviewError(w, "read_review", err)
 		return
 	}
 
-	refs, err := listReviewRefs(r.Context(), project.view)
+	view, cleanup, err := s.openReviewView(ctx, s.pool, project.id)
+	if err != nil {
+		internal(w, "review_repository", err)
+		return
+	}
+	defer cleanup()
+
+	refs, err := listReviewRefs(ctx, view)
 	if err == nil {
-		err = s.hydrateReview(r.Context(), project.view, refs, &result)
+		err = s.hydrateReview(ctx, view, refs, &result)
 	}
 	if err != nil {
 		reviewError(w, "review_state", err)
@@ -244,8 +273,18 @@ func (s *Server) createReview(w http.ResponseWriter, r *http.Request, session Se
 	if !requireRole(w, role, err, role.canWrite()) {
 		return
 	}
+	if s.git.durable && !requireActiveProject(w, ctx, tx, project.id) {
+		return
+	}
 
-	refs, err := listReviewRefs(ctx, project.view)
+	view, cleanup, err := s.openReviewView(ctx, tx, project.id)
+	if err != nil {
+		internal(w, "review_repository", err)
+		return
+	}
+	defer cleanup()
+
+	refs, err := listReviewRefs(ctx, view)
 	if err != nil {
 		internal(w, "read_review_refs", err)
 		return
@@ -255,7 +294,7 @@ func (s *Server) createReview(w http.ResponseWriter, r *http.Request, session Se
 		problem(w, http.StatusConflict, "review_branches_unavailable")
 		return
 	}
-	alreadyIncluded, err := project.view.isAncestor(ctx, head, base)
+	alreadyIncluded, err := view.isAncestor(ctx, head, base)
 	if err != nil {
 		internal(w, "review_ancestry", err)
 		return
@@ -275,9 +314,15 @@ func (s *Server) createReview(w http.ResponseWriter, r *http.Request, session Se
 	}
 	pin := "start\nverify " + sharedBranch + " " + base + "\nverify " + source + " " + head +
 		"\nupdate " + reviewRef(created.ID, "base") + " " + base + "\nupdate " + reviewRef(created.ID, "head") + " " + head + "\nprepare\ncommit\n"
-	if _, err := project.view.write(ctx, nil, strings.NewReader(pin), "update-ref", "--stdin"); err != nil {
+	if _, err := view.write(ctx, nil, strings.NewReader(pin), "update-ref", "--stdin"); err != nil {
 		problem(w, http.StatusConflict, "review_ref_changed")
 		return
+	}
+	if s.git.durable {
+		if err := writeNativeBundle(ctx, tx, view.repositories, view.directory, project.id); err != nil {
+			writeWebError(w, "persist_review_refs", err)
+			return
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		internal(w, "commit_review", err)
@@ -296,7 +341,14 @@ func (s *Server) reviewDiff(w http.ResponseWriter, r *http.Request, _ Session, p
 		return
 	}
 
-	base, head, err := reviewDocuments(ctx, project.view, target.BaseOID, target.HeadOID)
+	view, cleanup, err := s.openReviewView(ctx, s.pool, project.id)
+	if err != nil {
+		internal(w, "review_repository", err)
+		return
+	}
+	defer cleanup()
+
+	base, head, err := reviewDocuments(ctx, view, target.BaseOID, target.HeadOID)
 	if err != nil {
 		reviewError(w, "read_diff_documents", err)
 		return

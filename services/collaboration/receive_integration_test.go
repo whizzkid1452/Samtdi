@@ -33,6 +33,13 @@ func TestMain(m *testing.M) {
 }
 
 func TestReceiveProtectsSharedVersions(t *testing.T) {
+	t.Run("filesystem", func(t *testing.T) { testProjectReviewWorkflow(t, false) })
+	t.Run("postgres_bundle", func(t *testing.T) { testProjectReviewWorkflow(t, true) })
+}
+
+func testProjectReviewWorkflow(t *testing.T, durable bool) {
+	t.Helper()
+
 	pool := integrationPool(t)
 	documentPath := os.Getenv("AYOTBI_TEST_PROJECT_DOCUMENT")
 	executable := os.Getenv("AYOTBI_TEST_PROJECT_TOOL")
@@ -53,12 +60,12 @@ func TestReceiveProtectsSharedVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	repositories, err := NewGitRepositories(t.Context(), GitConfig{Root: filepath.Join(root, "repos"), Executable: git})
+	repositories, err := NewGitRepositories(t.Context(), GitConfig{Root: filepath.Join(root, "repos"), Executable: git, Durable: durable})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	blobs, _ := testObjectStore(t)
+	blobs, _ := testObjectStoreMode(t, durable)
 	listener := httptest.NewUnstartedServer(nil)
 	handler := &Server{pool: pool, origin: "http://" + listener.Listener.Addr().String(), mux: http.NewServeMux(),
 		git: repositories, blobs: blobs, projectTool: tool}
@@ -169,7 +176,9 @@ func TestReceiveProtectsSharedVersions(t *testing.T) {
 	document["name"] = "changed name"
 	writeFile("project.json", encode())
 	commit("edit project")
-	reject(ownerToken, "HEAD:refs/heads/main", "shared_branch_protected")
+	if !durable {
+		reject(ownerToken, "HEAD:refs/heads/main", "shared_branch_protected")
+	}
 	gitClient(t, git, source, editorToken, true, "push", "origin", "HEAD:refs/heads/variation")
 	reject(ownerToken, ":refs/heads/main", "shared_branch_protected")
 
@@ -291,6 +300,10 @@ func TestReceiveProtectsSharedVersions(t *testing.T) {
 			map[string]any{"body": "negative position", "commit_oid": old.BaseOID, "position_ms": -1}, 400, nil)
 
 		gitClient(t, git, source, editorToken, true, "push", "origin", ":refs/heads/variation")
+		advertised := gitClient(t, git, source, reviewerToken, true, "ls-remote", remote)
+		if strings.Contains(advertised, reviewRefNamespace) {
+			t.Fatal("private review refs were advertised to the Git client")
+		}
 		response(t, listener.Client(), "GET", reviewURL, reviewerToken, "", nil, 200, &old)
 		if old.State != "stale" {
 			t.Fatal("deleted branch review did not become stale")
@@ -330,10 +343,11 @@ func TestReceiveProtectsSharedVersions(t *testing.T) {
 		if merged.State != "merged" || !gitOID.MatchString(merged.MergedOID) {
 			t.Fatal("merge was not recorded")
 		}
-		bare, err := repositories.repository(t.Context(), projectID)
+		_, bare, cleanup, err := handler.openNativeRepository(t.Context(), pool, projectID)
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer cleanup()
 		parents := strings.Fields(gitClient(t, git, bare, "", true, "rev-list", "--parents", "-n", "1", sharedBranch))
 		if len(parents) != 3 || parents[0] != merged.MergedOID || parents[1] != first || parents[2] != current.HeadOID {
 			t.Fatal("shared merge has incorrect parents")
@@ -349,11 +363,20 @@ func TestReceiveProtectsSharedVersions(t *testing.T) {
 
 		if handler.renderer != nil {
 			t.Run("review_render", func(t *testing.T) {
+				if durable {
+					response(t, listener.Client(), "POST", currentURL+"/media", editorToken, "",
+						map[string]any{"commit_oid": current.HeadOID, "begin_seconds": 0, "end_seconds": 250}, 413, nil)
+				}
+				response(t, listener.Client(), "POST", currentURL+"/media", editorToken, "",
+					map[string]any{"commit_oid": current.HeadOID, "begin_seconds": 0, "end_seconds": 0.000001}, 400, nil)
 				queue := func(path, commit string) reviewMedia {
 					t.Helper()
 					var media reviewMedia
 					response(t, listener.Client(), "POST", path+"/media", editorToken, "",
-						map[string]any{"commit_oid": commit, "begin_seconds": 0, "end_seconds": 0.25}, 202, &media)
+						map[string]any{"commit_oid": commit, "begin_seconds": 0.000001, "end_seconds": 0.250001}, 202, &media)
+					if media.Settings.BeginSeconds != 0 || media.Settings.EndSeconds != 0.25 {
+						t.Fatal("render bounds were not aligned to PCM samples")
+					}
 					return media
 				}
 				finish := func(path string) []reviewMedia {
@@ -490,6 +513,9 @@ func TestReceiveProtectsSharedVersions(t *testing.T) {
 				response(t, listener.Client(), "GET", pluginURL+"/media/"+missing.ID+"/wav", reviewerToken, "", nil, 404, nil)
 
 				t.Run("snapshot_restore", func(t *testing.T) {
+					if durable {
+						t.Skip("filesystem snapshot format is independent of the PostgreSQL Git storage test")
+					}
 					shared, err := AcquireMaintenance(t.Context(), pool, false)
 					if err != nil {
 						t.Fatal(err)

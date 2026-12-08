@@ -14,6 +14,7 @@ const errors = {
     review_conflict: "음악 편집이 충돌했습니다. 검증 결과의 해결 선택을 확인하세요.",
     renderer_unavailable: "이 서버의 렌더 작업자가 연결되지 않았습니다.",
     invalid_review_render: "렌더 범위 또는 검토 커밋을 확인하세요.",
+    review_render_too_large: "WAV가 저장 공간의 파일 크기 한도를 넘습니다. 렌더 구간을 줄여주세요.",
     review_already_included: "이미 공유 브랜치에 포함된 작업입니다.",
     invalid_review_comment: "댓글의 커밋, 내용과 음악 위치를 확인해주세요.",
 };

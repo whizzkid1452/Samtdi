@@ -52,7 +52,7 @@ func testS3(t *testing.T, supabase bool) (*httptest.Server, func() int) {
 				validKey = validSnapshotObject(snapshotObject{Key: key, SHA256: oid, Bytes: int64(len(body))})
 			}
 			if supabase && strings.HasPrefix(key, "lfs/") {
-				validKey = strings.HasSuffix(key, "-"+oid) || strings.HasSuffix(key, "/parts.json")
+				validKey = validKey || strings.HasSuffix(key, "-"+oid) || strings.HasSuffix(key, "/parts.json")
 			}
 			validChecksum := supabase || r.Header.Get("X-Amz-Checksum-Sha256") == base64.StdEncoding.EncodeToString(digest[:])
 			if err != nil || r.Header.Get("X-Amz-Meta-Sha256") != oid || !validChecksum || !validKey {

@@ -160,11 +160,11 @@ func (s *Server) workReviewRender(ctx context.Context) (bool, error) {
 
 func (s *Server) renderReviewMedia(ctx context.Context, projectID string, media reviewMedia) renderOutcome {
 	fail := func(reason string) renderOutcome { return renderOutcome{state: "failed", reason: reason} }
-	repository, err := s.git.repository(ctx, projectID)
+	view, cleanup, err := s.openReviewView(ctx, s.pool, projectID)
 	if err != nil {
 		return fail("repository_unavailable")
 	}
-	view := gitView{repositories: s.git, directory: repository}
+	defer cleanup()
 
 	manifest, err := s.validateVersionTree(ctx, view, projectID, media.CommitOID, make(map[lfsObject]bool))
 	if err != nil {
