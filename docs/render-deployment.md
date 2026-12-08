@@ -19,11 +19,17 @@
 
 ## 어엿비 프로젝트 Git 원격
 
-Render 이미지는 고정한 어엿비 버전의 헤드리스 프로젝트 검증기와 Git을 포함합니다. Vercel은 `/git`을 Render로 전달하고, 운영의 OAuth 로그인과 프로젝트 주소는 `AYOTBI_ORIGIN`을 사용합니다. Git LFS의 개별 파일 전송은 Render의 `RENDER_EXTERNAL_URL`을 사용합니다.
+Render 이미지는 고정한 어엿비 버전의 프로젝트 검증기, 오프라인 WAV 렌더 워커와 Git을 포함합니다. 빌드 전에 Render의 비밀 파일 `ayotbi_source_read_token`에 비공개 `whizzkid1452/Ayotbi`의 Contents 읽기 권한만 가진 자격을 설정합니다. Docker는 체크아웃 단계에서만 이 값을 BuildKit 비밀로 읽습니다. [Render Docker 비밀 파일](https://render.com/docs/docker-secrets)
+
+Vercel은 `/git`, `/review`, `/review-assets`를 Render로 전달합니다. 운영 OAuth 로그인과 리뷰 주소는 `AYOTBI_ORIGIN`을 사용합니다. Git LFS의 개별 파일 전송은 `RENDER_EXTERNAL_URL`을 사용합니다.
 
 Git 수신은 프로젝트와 에셋 참조를 검증합니다. 브랜치와 커밋은 프로젝트별 Git 번들로 PostgreSQL에 저장합니다. 받기 작업은 번들에서 임시 저장소를 복원하므로 Render의 로컬 파일 시스템이 초기화되어도 저장된 버전은 유지됩니다. 원본 에셋은 객체 저장소에 보관합니다. Supabase에서 45 MB를 초과하는 LFS 에셋은 32 MiB 조각으로 저장합니다. 모든 조각의 저장과 검증이 성공하면 전체 파일 매니페스트를 저장합니다.
 
 Git 번들은 압축 후 프로젝트당 32 MiB까지 지원하고 LFS 프로토콜은 개별 파일당 2 GiB까지 요청을 허용합니다. 운영 스토리지의 남은 용량과 네트워크 전송 제한도 적용됩니다. 웹의 커밋 선택기는 브랜치별 최신 50개를 표시합니다. 전체 Git 이력은 어엿비에서 내려받을 수 있습니다.
+
+리뷰를 만들면 기준과 변경 커밋을 번들에 고정합니다. 병합은 프로젝트를 잠근 상태에서 새 공유 브랜치와 리뷰 결과를 PostgreSQL에 함께 기록합니다. WAV 작업자는 번들에서 고정 커밋을 복원하고 검증한 뒤 비공개 객체 저장소에 렌더를 올립니다. Supabase의 45 MB 개별 파일 한도를 넘는 구간은 작업 요청 단계에서 알립니다.
+
+배포 후 `/readyz`의 200, 로그인 전 `/review`의 로그인 이동, `/review-assets/review-waveform.js`의 200을 먼저 확인합니다. 테스트 프로젝트에서 작업 브랜치 전송, 리뷰 생성, 두 WAV 렌더와 전환, 현재 위치 댓글 저장, 소유자 병합, 재접속 후 이력 보존을 확인합니다.
 
 ## 어엿비 AI와 버전 요약
 
