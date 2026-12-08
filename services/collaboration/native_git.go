@@ -63,7 +63,8 @@ func loadNativeBundle(ctx context.Context, db rowQuerier, git *GitRepositories, 
 	}
 	defer os.Remove(path)
 
-	_, err = git.run(ctx, repo, "fetch", "--no-tags", "--no-write-fetch-head", path, "+refs/heads/*:refs/heads/*")
+	_, err = git.run(ctx, repo, "fetch", "--no-tags", "--no-write-fetch-head", path,
+		"+refs/heads/*:refs/heads/*", "+"+reviewRefNamespace+"*:"+reviewRefNamespace+"*")
 	return err
 }
 
@@ -77,8 +78,18 @@ func saveNativeRepository(ctx context.Context, tx pgx.Tx, git *GitRepositories, 
 		return nil
 	}
 
-	path := filepath.Join(git.root, "receive.bundle")
-	if _, err := git.run(ctx, repo, "bundle", "create", path, "--branches"); err != nil {
+	if err := writeNativeBundle(ctx, tx, git, repo, projectID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE projects SET song_id=$2 WHERE id=$1 AND song_id IS NULL", projectID, song); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func writeNativeBundle(ctx context.Context, tx pgx.Tx, git *GitRepositories, repo, projectID string) error {
+	path := filepath.Join(git.root, "save.bundle")
+	if _, err := git.run(ctx, repo, "bundle", "create", path, "--branches", "--glob="+reviewRefNamespace+"*"); err != nil {
 		return err
 	}
 	info, err := os.Stat(path)
@@ -93,14 +104,9 @@ func saveNativeRepository(ctx context.Context, tx pgx.Tx, git *GitRepositories, 
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO native_git_bundles(project_id,bundle) VALUES ($1,$2)
- ON CONFLICT(project_id) DO UPDATE SET bundle=EXCLUDED.bundle`, projectID, bundle); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, "UPDATE projects SET song_id=$2 WHERE id=$1 AND song_id IS NULL", projectID, song); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	_, err = tx.Exec(ctx, `INSERT INTO native_git_bundles(project_id,bundle) VALUES ($1,$2)
+ ON CONFLICT(project_id) DO UPDATE SET bundle=EXCLUDED.bundle`, projectID, bundle)
+	return err
 }
 
 // Git's final receive status is sent only after PostgreSQL commits the bundle.

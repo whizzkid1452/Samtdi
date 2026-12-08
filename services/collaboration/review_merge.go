@@ -85,9 +85,17 @@ func (s *Server) validateReview(w http.ResponseWriter, r *http.Request, _ Sessio
 		reviewError(w, "validate_review", err)
 		return
 	}
-	refs, err := listReviewRefs(ctx, project.view)
+
+	view, cleanup, err := s.openReviewView(ctx, s.pool, project.id)
+	if err != nil {
+		internal(w, "review_repository", err)
+		return
+	}
+	defer cleanup()
+
+	refs, err := listReviewRefs(ctx, view)
 	if err == nil {
-		err = s.hydrateReview(ctx, project.view, refs, &target)
+		err = s.hydrateReview(ctx, view, refs, &target)
 	}
 	if err != nil {
 		reviewError(w, "validate_review_state", err)
@@ -98,7 +106,7 @@ func (s *Server) validateReview(w http.ResponseWriter, r *http.Request, _ Sessio
 		return
 	}
 
-	prepared, err := s.mergeInputs(ctx, project.view, target, resolutions)
+	prepared, err := s.mergeInputs(ctx, view, target, resolutions)
 	if err != nil {
 		reviewError(w, "review_validation", err)
 		return
@@ -165,15 +173,25 @@ func (s *Server) mergeReview(w http.ResponseWriter, r *http.Request, session Ses
 	if !requireRole(w, role, err, role == Owner) {
 		return
 	}
+	if s.git.durable && !requireActiveProject(w, ctx, tx, project.id) {
+		return
+	}
+
+	view, cleanup, err := s.openReviewView(ctx, tx, project.id)
+	if err != nil {
+		internal(w, "review_repository", err)
+		return
+	}
+	defer cleanup()
 
 	target, err := readReview(ctx, tx, project.id, r.PathValue("review"))
 	if err != nil {
 		reviewError(w, "merge_review", err)
 		return
 	}
-	refs, err := listReviewRefs(ctx, project.view)
+	refs, err := listReviewRefs(ctx, view)
 	if err == nil {
-		err = s.hydrateReview(ctx, project.view, refs, &target)
+		err = s.hydrateReview(ctx, view, refs, &target)
 	}
 	if err != nil {
 		reviewError(w, "merge_review_state", err)
@@ -188,7 +206,7 @@ func (s *Server) mergeReview(w http.ResponseWriter, r *http.Request, session Ses
 		return
 	}
 
-	prepared, err := s.mergeInputs(ctx, project.view, target, resolutions)
+	prepared, err := s.mergeInputs(ctx, view, target, resolutions)
 	if err != nil {
 		reviewError(w, "prepare_review_merge", err)
 		return
@@ -219,12 +237,12 @@ func (s *Server) mergeReview(w http.ResponseWriter, r *http.Request, session Ses
 		return
 	}
 
-	commit, err := s.prepareReviewCommit(ctx, project.view, target, prepared, session.Email)
+	commit, err := s.prepareReviewCommit(ctx, view, target, prepared, session.Email)
 	if err != nil {
 		reviewError(w, "prepare_review_commit", err)
 		return
 	}
-	validated, err := s.validateVersionTree(ctx, project.view, project.id, commit, make(map[lfsObject]bool))
+	validated, err := s.validateVersionTree(ctx, view, project.id, commit, make(map[lfsObject]bool))
 	if err != nil {
 		reviewError(w, "verify_review_candidate", err)
 		return
@@ -234,24 +252,33 @@ func (s *Server) mergeReview(w http.ResponseWriter, r *http.Request, session Ses
 		return
 	}
 
-	// A durable intent allows status to recover if Git succeeds and the database response is lost.
-	if _, err := project.view.write(ctx, nil, nil, "update-ref", reviewRef(target.ID, "attempts/"+commit), commit); err != nil {
-		internal(w, "pin_review_merge_intent", err)
-		return
-	}
-	if _, err := s.pool.Exec(ctx, `UPDATE reviews SET pending_oid = $2, validation = 'clean' WHERE id = $1`, target.ID, commit); err != nil {
-		internal(w, "persist_review_merge_intent", err)
-		return
+	if !s.git.durable {
+		// Filesystem repositories can advance before PostgreSQL records the result.
+		if _, err := view.write(ctx, nil, nil, "update-ref", reviewRef(target.ID, "attempts/"+commit), commit); err != nil {
+			internal(w, "pin_review_merge_intent", err)
+			return
+		}
+		if _, err := s.pool.Exec(ctx, `UPDATE reviews SET pending_oid = $2, validation = 'clean' WHERE id = $1`, target.ID, commit); err != nil {
+			internal(w, "persist_review_merge_intent", err)
+			return
+		}
 	}
 
 	transaction := "start\nverify " + target.SourceRef + " " + target.HeadOID + "\nupdate " + sharedBranch + " " + commit + " " + target.BaseOID +
 		"\nupdate " + reviewRef(target.ID, "merge") + " " + commit + "\nprepare\ncommit\n"
-	if _, err := project.view.write(ctx, nil, strings.NewReader(transaction), "update-ref", "--stdin"); err != nil {
+	if _, err := view.write(ctx, nil, strings.NewReader(transaction), "update-ref", "--stdin"); err != nil {
 		problem(w, http.StatusConflict, "review_ref_changed")
 		return
 	}
 
-	if _, err := tx.Exec(ctx, `UPDATE reviews SET merged_oid = $2 WHERE id = $1 AND pending_oid = $2`, target.ID, commit); err != nil {
+	if s.git.durable {
+		if err := writeNativeBundle(ctx, tx, view.repositories, view.directory, project.id); err != nil {
+			writeWebError(w, "persist_review_merge", err)
+			return
+		}
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE reviews SET pending_oid = $2, merged_oid = $2, validation = 'clean' WHERE id = $1`, target.ID, commit); err != nil {
 		internal(w, "record_review_merge", err)
 		return
 	}
@@ -264,8 +291,10 @@ func (s *Server) mergeReview(w http.ResponseWriter, r *http.Request, session Ses
 	writeJSON(w, http.StatusOK, target)
 }
 
+const reviewRefNamespace = "refs/ayotbi/reviews/"
+
 func reviewRef(id, kind string) string {
-	return "refs/ayotbi/reviews/" + id + "/" + kind
+	return reviewRefNamespace + id + "/" + kind
 }
 
 func (view gitView) write(ctx context.Context, environment []string, input io.Reader, args ...string) ([]byte, error) {

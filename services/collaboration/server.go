@@ -151,7 +151,7 @@ func NewServer(ctx context.Context, pool *pgxpool.Pool, config Config) (*Server,
 		}
 	}
 	if config.Renderer != (RendererConfig{}) {
-		if server.receive == nil || server.git.durable {
+		if server.receive == nil {
 			return nil, errors.New("review rendering requires validated Git and object storage")
 		}
 		server.renderer, err = newReviewRenderer(config.Renderer)
@@ -213,7 +213,7 @@ func (s *Server) routes() {
 	s.webActivityRoutes()
 	s.webNotificationRoutes()
 	s.webExportRoutes()
-	if s.receive != nil && !s.git.durable {
+	if s.receive != nil {
 		s.reviewRoutes()
 		s.reviewMediaRoutes()
 		s.reviewWebRoutes()
