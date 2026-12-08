@@ -38,7 +38,7 @@ go run ./cmd/ayotbi-collaboration link-logto-identity ACCOUNT_UUID LOGTO_USER_ID
 
 사맛디 스냅샷 v3에는 계정 identity 연결과 작업공간을 포함합니다. 이전 v1/v2 읽기를 유지하며 v2의 프로젝트 컬럼과 마이그레이션 목록은 당시 형식으로 읽습니다. Logto의 identity·조직·역할은 별도 DB의 원본이므로 사맛디 스냅샷만으로 복구되지 않습니다. Logto DB를 별도로 백업하고 두 DB의 연결 ID를 함께 검증합니다.
 
-검증은 격리 DB의 `ops/verify-web.sh`, 웹 lint·typecheck·build, 실제 Logto 로그인·작업공간 생성·프로젝트 초대·멤버 제거 흐름으로 수행합니다. 운영 HTTPS·메일·소셜 로그인·실기기와 실제 컨테이너 실행은 별도 검증 항목입니다. GitHub Actions는 비활성 상태를 유지합니다.
+로컬에서 격리 DB를 사용해 `ops/verify-web.sh`와 웹 lint·typecheck·build를 실행합니다. 실제 Logto 로그인, 작업공간 생성, 프로젝트 초대, 멤버 제거도 확인합니다. 운영 HTTPS·메일·소셜 로그인·실기기와 실제 컨테이너 실행은 별도 검증 항목입니다.
 
 2026-11-18 Mac에서 실제 Logto의 웹 로그인, 기존 계정 ID 보존, 팀 생성·멤버 추가·제거, 프로젝트 연결과 두 작업공간의 접근 분리를 확인했습니다. 네이티브 PKCE 콜백·일회용 코드 교환·로그아웃과 제목만 보내는 기존 프로젝트 생성도 확인했습니다. 중단된 조직 생성의 마커 복구와 같은 UUID의 동시 생성은 하나의 조직으로 수렴했습니다.
 
