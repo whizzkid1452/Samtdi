@@ -39,6 +39,7 @@ func (s *Server) reviewWebRoutes() {
 
 	for _, asset := range []struct{ name, mime string }{
 		{"review.css", "text/css; charset=utf-8"}, {"review.js", "text/javascript; charset=utf-8"},
+		{"review-waveform.js", "text/javascript; charset=utf-8"},
 	} {
 		raw, err := reviewWeb.ReadFile("review_web/" + asset.name)
 		if err != nil {

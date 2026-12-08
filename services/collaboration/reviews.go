@@ -316,12 +316,13 @@ type reviewComment struct {
 	CommitOID     string    `json:"commit_oid"`
 	Body          string    `json:"body"`
 	PositionTicks *int64    `json:"position_ticks"`
+	PositionMS    *int64    `json:"position_ms"`
 	CreatedAt     time.Time `json:"created_at"`
 }
 
 func scanReviewComment(row pgx.Row) (reviewComment, error) {
 	var result reviewComment
-	err := row.Scan(&result.ID, &result.AuthorID, &result.CommitOID, &result.Body, &result.PositionTicks, &result.CreatedAt)
+	err := row.Scan(&result.ID, &result.AuthorID, &result.CommitOID, &result.Body, &result.PositionTicks, &result.PositionMS, &result.CreatedAt)
 	return result, err
 }
 
@@ -332,7 +333,7 @@ func (s *Server) listReviewComments(w http.ResponseWriter, r *http.Request, _ Se
 		return
 	}
 
-	rows, err := s.pool.Query(r.Context(), `SELECT id::text,author_id::text,commit_oid,body,position_ticks,created_at
+	rows, err := s.pool.Query(r.Context(), `SELECT id::text,author_id::text,commit_oid,body,position_ticks,position_ms,created_at
  FROM review_comments WHERE review_id = $1 ORDER BY created_at DESC,id DESC LIMIT 200`, target.ID)
 	if err != nil {
 		internal(w, "list_review_comments", err)
@@ -352,6 +353,7 @@ func (s *Server) createReviewComment(w http.ResponseWriter, r *http.Request, ses
 		CommitOID     string `json:"commit_oid"`
 		Body          string `json:"body"`
 		PositionTicks *int64 `json:"position_ticks"`
+		PositionMS    *int64 `json:"position_ms"`
 	}
 	if !readJSON(w, r, &input) {
 		return
@@ -363,15 +365,17 @@ func (s *Server) createReviewComment(w http.ResponseWriter, r *http.Request, ses
 		return
 	}
 	body := strings.TrimSpace(input.Body)
+	invalidPosition := (input.PositionTicks != nil && *input.PositionTicks < 0) ||
+		(input.PositionMS != nil && *input.PositionMS < 0) || (input.PositionTicks != nil && input.PositionMS != nil)
 	if (input.CommitOID != target.BaseOID && input.CommitOID != target.HeadOID) || body == "" ||
-		utf8.RuneCountInString(body) > 4000 || strings.ContainsRune(body, 0) || (input.PositionTicks != nil && *input.PositionTicks < 0) {
+		utf8.RuneCountInString(body) > 4000 || strings.ContainsRune(body, 0) || invalidPosition {
 		problem(w, http.StatusBadRequest, "invalid_review_comment")
 		return
 	}
 
-	comment, err := scanReviewComment(s.pool.QueryRow(r.Context(), `INSERT INTO review_comments (review_id,author_id,commit_oid,body,position_ticks)
- SELECT $1,$2,$3,$4,$5 FROM memberships WHERE project_id = $6 AND account_id = $2
- RETURNING id::text,author_id::text,commit_oid,body,position_ticks,created_at`, target.ID, session.AccountID, input.CommitOID, body, input.PositionTicks, project.id))
+	comment, err := scanReviewComment(s.pool.QueryRow(r.Context(), `INSERT INTO review_comments (review_id,author_id,commit_oid,body,position_ticks,position_ms)
+ SELECT $1,$2,$3,$4,$5,$6 FROM memberships WHERE project_id = $7 AND account_id = $2
+ RETURNING id::text,author_id::text,commit_oid,body,position_ticks,position_ms,created_at`, target.ID, session.AccountID, input.CommitOID, body, input.PositionTicks, input.PositionMS, project.id))
 	if err != nil {
 		reviewError(w, "insert_review_comment", err)
 		return

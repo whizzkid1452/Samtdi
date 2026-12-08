@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>사맛디 · 어엿비 커밋 리뷰</title>
     <link rel="stylesheet" href="/review-assets/review.css">
-    <script src="/review-assets/review.js" defer></script>
+    <script type="module" src="/review-assets/review.js"></script>
 </head>
 <body data-project="{{.Project}}" data-review="{{.Review}}">
 <header class="masthead">
@@ -30,35 +30,44 @@
             <pre id="merge-result" hidden></pre>
         </details>{{end}}
     </section>
+    <section class="card" aria-labelledby="audio-title">
+        <div class="section-head"><h2 id="audio-title">WAV 비교</h2><button id="refresh-media" class="secondary">새로고침</button></div>
+        <label for="audio-pair">비교할 렌더 범위</label><select id="audio-pair"></select>
+        <div class="actions"><button id="toggle-play" disabled>재생</button><button id="play-a" class="secondary" disabled>기준 A</button><button id="play-b" class="secondary" disabled>변경 B</button><output id="playback-clock" aria-hidden="true"></output></div>
+        <div id="waveforms" class="waveform-panel" hidden>
+            <div class="waveform-row"><span>A</span><canvas id="waveform-a" width="480" height="40" aria-hidden="true"></canvas></div>
+            <div class="waveform-row"><span>B</span><canvas id="waveform-b" width="480" height="40" aria-hidden="true"></canvas></div>
+            <label for="waveform-seek">두 버전의 재생 위치</label>
+            <input id="waveform-seek" type="range" min="0" max="1000" value="0" aria-valuetext="0초">
+            <p id="waveform-state" class="muted" role="status"></p>
+        </div>
+        <details class="playback-settings"><summary>볼륨과 재생 설정</summary>
+            <audio id="audio" controls preload="none" aria-label="선택한 기준 또는 변경 WAV"></audio>
+        </details>
+        <p id="media-state" class="muted" role="status"></p>
+        {{if .CanWrite}}<form id="render-form">
+            <div class="range"><label>시작 (초)<input name="begin" type="number" min="0" step="0.01" value="0" required></label>
+            <label>끝 (초)<input name="end" type="number" min="0.01" step="0.01" value="8" required></label></div>
+            <button type="submit">기준·변경 렌더 요청</button>
+        </form>{{end}}
+    </section>
     <div class="columns">
         <section class="card" aria-labelledby="diff-title">
             <div class="section-head"><h2 id="diff-title">음악 변경</h2><span id="diff-count" class="muted"></span></div>
-            <div id="diff-list" class="stack"></div>
+            <div id="diff-list" class="diff-table"></div>
         </section>
-        <section class="card" aria-labelledby="audio-title">
-            <div class="section-head"><h2 id="audio-title">WAV 비교</h2><button id="refresh-media" class="secondary">새로고침</button></div>
-            <p class="muted">같은 범위와 출력 설정의 기준·변경 렌더를 전환합니다.</p>
-            <label for="audio-pair">비교할 렌더 범위</label><select id="audio-pair"></select>
-            <div class="actions"><button id="play-a" class="secondary" disabled>기준 A</button><button id="play-b" class="secondary" disabled>변경 B</button></div>
-            <audio id="audio" controls preload="none" aria-label="선택한 기준 또는 변경 WAV"></audio>
-            <p id="media-state" class="muted" role="status"></p>
-            {{if .CanWrite}}<form id="render-form">
-                <div class="range"><label>시작 (초)<input name="begin" type="number" min="0" step="0.01" value="0" required></label>
-                <label>끝 (초)<input name="end" type="number" min="0.01" step="0.01" value="8" required></label></div>
-                <button type="submit">기준·변경 렌더 요청</button>
-            </form>{{end}}
+        <section class="card" aria-labelledby="comments-title">
+            <h2 id="comments-title">커밋 댓글</h2>
+            <form id="comment-form">
+                <div class="range"><label>댓글 대상<select name="side"><option value="head">변경 커밋</option><option value="base">기준 커밋</option></select></label>
+                <label>음악 위치 (초)<input name="seconds" type="number" min="0" step="0.001"></label></div>
+                <button id="comment-playhead" type="button" class="secondary" disabled>재생 위치 사용</button>
+                <label>댓글<textarea name="body" rows="3" maxlength="4000" required></textarea></label>
+                <button type="submit">댓글 기록</button>
+            </form>
+            <div id="comments" class="stack"></div>
         </section>
     </div>
-    <section class="card" aria-labelledby="comments-title">
-        <h2 id="comments-title">커밋 댓글</h2>
-        <form id="comment-form">
-            <div class="range"><label>댓글 대상<select name="side"><option value="head">변경 커밋</option><option value="base">기준 커밋</option></select></label>
-            <label>음악 위치 (틱)<input name="ticks" type="number" min="0" step="1"></label></div>
-            <label>댓글<textarea name="body" rows="3" maxlength="4000" required></textarea></label>
-            <button type="submit">댓글 기록</button>
-        </form>
-        <div id="comments" class="stack"></div>
-    </section>
     {{else}}
     {{if .Project}}{{if .CanWrite}}<section class="card"><h2>새 제품 PR</h2>
         <form id="create-review"><div class="range"><label>제목<input name="title" maxlength="160" required></label>
