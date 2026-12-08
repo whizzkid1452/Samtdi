@@ -281,6 +281,15 @@ func TestReceiveProtectsSharedVersions(t *testing.T) {
 			t.Fatal("comment lost pinned location")
 		}
 
+		var timed reviewComment
+		response(t, listener.Client(), "POST", reviewURL+"/comments", reviewerToken, "",
+			map[string]any{"body": "여기부터 비교", "commit_oid": old.BaseOID, "position_ms": 11538}, 201, &timed)
+		if timed.CommitOID != old.BaseOID || timed.PositionMS == nil || *timed.PositionMS != 11538 || timed.PositionTicks != nil {
+			t.Fatal("comment lost the WAV playhead position")
+		}
+		response(t, listener.Client(), "POST", reviewURL+"/comments", reviewerToken, "",
+			map[string]any{"body": "negative position", "commit_oid": old.BaseOID, "position_ms": -1}, 400, nil)
+
 		gitClient(t, git, source, editorToken, true, "push", "origin", ":refs/heads/variation")
 		response(t, listener.Client(), "GET", reviewURL, reviewerToken, "", nil, 200, &old)
 		if old.State != "stale" {
@@ -297,8 +306,13 @@ func TestReceiveProtectsSharedVersions(t *testing.T) {
 		}
 		var comments []reviewComment
 		response(t, listener.Client(), "GET", reviewURL+"/comments", reviewerToken, "", nil, 200, &comments)
-		if len(comments) != 1 || comments[0].ID != comment.ID {
-			t.Fatal("older comment was lost")
+		if len(comments) != 2 {
+			t.Fatal("pinned comments were lost")
+		}
+		for _, item := range comments {
+			if item.ID == timed.ID && (item.PositionMS == nil || *item.PositionMS != 11538) {
+				t.Fatal("WAV playhead position was lost after the branch was deleted")
+			}
 		}
 
 		current := newReview("with-media")
