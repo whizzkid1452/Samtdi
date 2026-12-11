@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 import { api, describeError } from "../lib/api";
 import type { components } from "../lib/api-types";
 import { displayName } from "../lib/people";
-import { itemHref, projectHref, taskHref, versionHref, versionLink } from "../lib/routes";
+import { collaborationActivityLabel } from "../lib/collaboration-events";
+import { itemHref, projectHref, reviewHref, taskHref, versionHref, versionLink } from "../lib/routes";
 import { addDays, shortDate, todayInSeoul } from "../lib/task-dates";
 import { spanLabel, taskSpan, weekStart } from "./task-timeline";
 import { statusLabel } from "./task-editor";
@@ -224,7 +225,12 @@ function activityHref(projectId: string, entry: Activity) {
     const note = family === "note" ? entry.subject_id : typeof detail.note_id === "string" ? detail.note_id : undefined;
     return versionLink(projectId, detail.version_id, note);
   }
-  if (family === "membership" || family === "invitation" || family === "project") return projectHref(projectId, "settings");
+  if (family === "review") return reviewHref(projectId, entry.subject_id);
+  if (family === "branch") {
+    if (typeof detail.review_id === "string") return reviewHref(projectId, detail.review_id);
+    if (typeof detail.branch === "string") return projectHref(projectId, "versions") + "?" + new URLSearchParams({ branch: detail.branch });
+  }
+  if (family === "membership" || family === "invitation" || family === "project" || family === "protection") return projectHref(projectId, "settings");
 }
 
 export function ProjectActivity({ projectId }: { projectId: string }) {
@@ -240,6 +246,7 @@ export function ProjectActivity({ projectId }: { projectId: string }) {
       }} data={[
         { value: "", label: "전체" }, { value: "media", label: "음원" }, { value: "version", label: "버전" },
         { value: "note", label: "피드백" }, { value: "reply", label: "답글" }, { value: "task", label: "작업" },
+        { value: "branch", label: "올리기" }, { value: "review", label: "합치기 요청" }, { value: "protection", label: "보호 규칙" },
         { value: "membership", label: "팀원" }, { value: "invitation", label: "초대" }, { value: "project", label: "프로젝트" },
       ]} />
     </div>
@@ -298,7 +305,7 @@ function ActivityEntries({ projectId, type }: { projectId: string; type: string 
       <ul className="clean-list">
         {rows.map((entry) => {
           const href = activityHref(projectId, entry);
-          const label = actions[entry.action] ?? entry.action;
+          const label = actions[entry.action] ?? collaborationActivityLabel(entry) ?? entry.action;
           const status = entry.detail.status;
           return <li className="row spread wrap" key={entry.id}>
             <span>{href ? <Link href={href} className="resource-title">{label}</Link> : label}

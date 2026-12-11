@@ -492,3 +492,9 @@ label { font-size: .9rem; color: var(--muted); }
 .native-version-actions { margin: .75rem 0; gap: .6rem; }
 .merge-request-timeline > li.panel { padding: .8rem 1rem; }
 .merge-box > .mantine-Button-root { justify-self: start; }
+.project-settings-people { display: grid; gap: 1rem; min-width: 0; }
+.protection-rules { display: grid; gap: .9rem; margin-bottom: 1rem; }
+.protection-rule { display: grid; gap: .5rem; padding-bottom: .9rem; border-bottom: 1px solid var(--border); }
+.protection-rule:last-child { border-bottom: 0; padding-bottom: 0; }
+.protection-approvals { max-width: 22rem; margin-left: 3.2rem; }
+.protection-locked p { margin: 0; }

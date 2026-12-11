@@ -10,6 +10,7 @@ import { AppModal } from "./app-modal";
 import { ConfirmAction, type Confirmation } from "./confirm-action";
 import { useWorkspace, type Member, type Project } from "./workspace";
 import { EmptyState, InlineError, LoadingRows } from "./request-states";
+import { ProtectionSuggestion, shouldSuggestProtection } from "./project-protection";
 
 const roles = { reviewer: "검토자", editor: "편집자", owner: "소유자" };
 const formatExpiry = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
@@ -25,11 +26,12 @@ export function ProjectRoleBadge({ role }: { role: Project["role"] }) {
   return <Badge variant="light" color={role === "owner" ? "samtdi" : role === "editor" ? "blue" : "gray"} tt="none">{roles[role]}</Badge>;
 }
 
-export function ProjectMembers({ project }: { project: Project }) {
+export function ProjectMembers({ project, protectionChanged }: { project: Project; protectionChanged?: () => void }) {
   const { refreshProjects } = useWorkspace();
   const [members, setMembers] = useState<Member[]>();
   const [invite, setInvite] = useState<{ id: string; accept_url: string; expires_at: string }>();
   const [inviting, setInviting] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation>();
   const heading = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
@@ -76,6 +78,7 @@ export function ProjectMembers({ project }: { project: Project }) {
       setInvite({ ...created, accept_url: created.preview_url ?? href.href });
       setInviting(false);
       setNotice(emailDeliveryNotices[created.email_delivery] ?? "초대 링크를 만들었습니다.");
+      if (await shouldSuggestProtection(project.id, members?.length ?? 0)) setSuggesting(true);
     });
   }
 
@@ -141,6 +144,8 @@ export function ProjectMembers({ project }: { project: Project }) {
     </div>}
     {confirmation && <ConfirmAction confirmation={confirmation} actionError={error} close={() => setConfirmation(undefined)} />}
     {notice && <p role="status">{notice}</p>}
+    {suggesting && <ProtectionSuggestion projectId={project.id} close={() => setSuggesting(false)}
+      enabled={() => { setNotice("보호 규칙을 켰어요. 이제 공용 버전은 승인 1명을 받아야 바뀌어요."); protectionChanged?.(); }} />}
     {inviting && canManage && <AppModal title="팀원 초대" close={() => setInviting(false)} busy={busy}>
       <form className="task-editor" onSubmit={inviteMember}>
         <TextInput label="초대할 이메일" type="email" name="email" required data-autofocus />
