@@ -13,27 +13,41 @@ import (
 )
 
 type review struct {
-	ID         string    `json:"id"`
-	ProjectID  string    `json:"project_id"`
-	AuthorID   string    `json:"author_id"`
-	Title      string    `json:"title"`
-	SourceRef  string    `json:"source_ref"`
-	BaseOID    string    `json:"base_oid"`
-	HeadOID    string    `json:"head_oid"`
-	Validation string    `json:"validation"`
-	PendingOID string    `json:"-"`
-	MergedOID  string    `json:"merged_oid,omitempty"`
-	State      string    `json:"state"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID                string              `json:"id"`
+	ProjectID         string              `json:"project_id"`
+	AuthorID          string              `json:"author_id"`
+	AuthorName        string              `json:"author_name"`
+	AuthorEmail       string              `json:"author_email"`
+	Title             string              `json:"title"`
+	Description       string              `json:"description"`
+	SourceRef         string              `json:"source_ref"`
+	Branch            string              `json:"branch"`
+	BaseOID           string              `json:"base_oid"`
+	HeadOID           string              `json:"head_oid"`
+	Validation        string              `json:"validation"`
+	PendingOID        string              `json:"-"`
+	MergedOID         string              `json:"merged_oid,omitempty"`
+	State             string              `json:"state"`
+	Draft             bool                `json:"draft"`
+	Approvals         int                 `json:"approvals"`
+	RequiredApprovals int                 `json:"required_approvals"`
+	Decision          string              `json:"decision"`
+	Reviewers         []reviewParticipant `json:"reviewers"`
+	UnresolvedCount   int                 `json:"unresolved_comments"`
+	Behind            *bool               `json:"behind,omitempty"`
+	MergeStatus       *mergeStatus        `json:"merge_status,omitempty"`
+	CreatedAt         time.Time           `json:"created_at"`
 }
 
-const reviewColumns = `id::text, project_id::text, author_id::text, title, source_ref, base_oid, head_oid,
- validation, coalesce(pending_oid, ''), coalesce(merged_oid, ''), created_at`
+const reviewColumns = `id::text, project_id::text, author_id::text, title, description, source_ref, base_oid, head_oid,
+ validation, coalesce(pending_oid, ''), coalesce(merged_oid, ''), draft, created_at`
 
 func scanReview(row pgx.Row) (review, error) {
 	var result review
-	err := row.Scan(&result.ID, &result.ProjectID, &result.AuthorID, &result.Title, &result.SourceRef, &result.BaseOID, &result.HeadOID,
-		&result.Validation, &result.PendingOID, &result.MergedOID, &result.CreatedAt)
+	err := row.Scan(&result.ID, &result.ProjectID, &result.AuthorID, &result.Title, &result.Description, &result.SourceRef, &result.BaseOID, &result.HeadOID,
+		&result.Validation, &result.PendingOID, &result.MergedOID, &result.Draft, &result.CreatedAt)
+	result.Branch = strings.TrimPrefix(result.SourceRef, "refs/heads/")
+	result.Reviewers = []reviewParticipant{}
 	return result, err
 }
 
@@ -93,6 +107,11 @@ func (s *Server) reviewRoutes() {
 	s.mux.HandleFunc("POST "+detail+"/comments", s.withReviewProject(s.createReviewComment))
 	s.mux.HandleFunc("POST "+detail+"/validate", s.withReviewReadSlot(s.validateReview))
 	s.mux.HandleFunc("POST "+detail+"/merge", s.withReviewProject(s.mergeReview))
+	s.mux.HandleFunc("GET "+detail+"/approvals", s.withReviewProject(s.listReviewApprovals))
+	s.mux.HandleFunc("POST "+detail+"/approvals", s.withReviewReadSlot(s.createReviewApproval))
+	s.mux.HandleFunc("POST "+detail+"/ready", s.withReviewProject(s.markReviewReady))
+	s.mux.HandleFunc("POST "+detail+"/update-branch", s.withReviewProject(s.updateReviewBranch))
+	s.mux.HandleFunc("POST "+detail+"/comments/{comment}/resolve", s.withReviewProject(s.resolveReviewComment))
 }
 
 func readReview(ctx context.Context, db rowQuerier, projectID, id string) (review, error) {
@@ -150,10 +169,12 @@ func (s *Server) hydrateReview(ctx context.Context, view gitView, refs map[strin
 		}
 	}
 
+	// A review follows its branch: pushes advance it, so only a moved or deleted branch that was not followed is stale.
+	// The shared version moving on does not make a review stale; it only puts the review behind.
 	switch {
 	case result.MergedOID != "":
 		result.State = "merged"
-	case refs[result.SourceRef] != result.HeadOID || target != result.BaseOID:
+	case refs[result.SourceRef] != result.HeadOID:
 		result.State = "stale"
 	default:
 		result.State = "open"
@@ -205,6 +226,10 @@ func (s *Server) listReviews(w http.ResponseWriter, r *http.Request, _ Session, 
 			return
 		}
 	}
+	if _, err := decorateReviews(ctx, s.pool, project.id, reviews); err != nil {
+		internal(w, "review_approvals", err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, reviews)
 }
@@ -228,6 +253,9 @@ func (s *Server) getReview(w http.ResponseWriter, r *http.Request, _ Session, pr
 	if err == nil {
 		err = s.hydrateReview(ctx, view, refs, &result)
 	}
+	if err == nil {
+		err = s.describeMerge(ctx, s.pool, view, refs, project, &result)
+	}
 	if err != nil {
 		reviewError(w, "review_state", err)
 		return
@@ -243,19 +271,36 @@ func (s *Server) createReview(w http.ResponseWriter, r *http.Request, session Se
 	}
 
 	var input struct {
-		Title        string `json:"title"`
-		SourceBranch string `json:"source_branch"`
+		Title        string   `json:"title"`
+		SourceBranch string   `json:"source_branch"`
+		Description  string   `json:"description"`
+		Reviewers    []string `json:"reviewers"`
+		Draft        bool     `json:"draft"`
 	}
 	if !readJSON(w, r, &input) {
 		return
 	}
 
 	title := strings.TrimSpace(input.Title)
+	description := strings.TrimSpace(input.Description)
 	source := "refs/heads/" + input.SourceBranch
 	if title == "" || utf8.RuneCountInString(title) > 160 || strings.IndexFunc(title, unicode.IsControl) >= 0 ||
-		len(input.SourceBranch) == 0 || len(input.SourceBranch) > 256 || source == sharedBranch {
+		len(input.SourceBranch) == 0 || len(input.SourceBranch) > 256 || source == sharedBranch ||
+		utf8.RuneCountInString(description) > 4000 || strings.ContainsRune(description, 0) || len(input.Reviewers) > 10 {
 		problem(w, http.StatusBadRequest, "invalid_review")
 		return
+	}
+	reviewers := make([]string, 0, len(input.Reviewers))
+	seen := map[string]bool{}
+	for _, id := range input.Reviewers {
+		if !uuidPattern.MatchString(id) || id == session.AccountID {
+			problem(w, http.StatusBadRequest, "invalid_review_reviewers")
+			return
+		}
+		if !seen[id] {
+			seen[id] = true
+			reviewers = append(reviewers, id)
+		}
 	}
 
 	ctx := r.Context()
@@ -275,6 +320,18 @@ func (s *Server) createReview(w http.ResponseWriter, r *http.Request, session Se
 	}
 	if s.git.durable && !requireActiveProject(w, ctx, tx, project.id) {
 		return
+	}
+	if len(reviewers) > 0 {
+		var members int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM memberships WHERE project_id = $1 AND account_id = ANY($2::uuid[])`,
+			project.id, reviewers).Scan(&members); err != nil {
+			internal(w, "read_review_reviewers", err)
+			return
+		}
+		if members != len(reviewers) {
+			problem(w, http.StatusBadRequest, "invalid_review_reviewers")
+			return
+		}
 	}
 
 	view, cleanup, err := s.openReviewView(ctx, tx, project.id)
@@ -304,18 +361,53 @@ func (s *Server) createReview(w http.ResponseWriter, r *http.Request, session Se
 		return
 	}
 
-	created, err := scanReview(tx.QueryRow(ctx, `INSERT INTO reviews (project_id,author_id,title,source_ref,base_oid,head_oid)
- VALUES ($1,$2,$3,$4,$5,$6)
+	// Like a pull request, a branch has at most one open review: asking again returns it.
+	existing, err := scanReview(tx.QueryRow(ctx, `SELECT `+reviewColumns+` FROM reviews WHERE project_id = $1 AND source_ref = $2
+ AND head_oid = $3 AND merged_oid IS NULL AND pending_oid IS NULL ORDER BY created_at DESC LIMIT 1`, project.id, source, head))
+	if err == nil {
+		existing.State = "open"
+		if err := decorateReview(ctx, tx, project.id, &existing); err != nil {
+			internal(w, "review_approvals", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, existing)
+		return
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		internal(w, "read_open_review", err)
+		return
+	}
+
+	// Diffs compare against the common ancestor so a newer shared version does not show up as a reverse change.
+	diffBase := base
+	if ancestor, err := view.read(ctx, 4096, "merge-base", base, head); err == nil && gitOID.MatchString(strings.TrimSpace(string(ancestor))) {
+		diffBase = strings.TrimSpace(string(ancestor))
+	}
+
+	created, err := scanReview(tx.QueryRow(ctx, `INSERT INTO reviews (project_id,author_id,title,source_ref,base_oid,head_oid,description,draft)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
  ON CONFLICT (project_id,source_ref,base_oid,head_oid) DO UPDATE SET title = reviews.title
- RETURNING `+reviewColumns, project.id, session.AccountID, title, source, base, head))
+ RETURNING `+reviewColumns, project.id, session.AccountID, title, source, diffBase, head, description, input.Draft))
 	if err != nil {
 		internal(w, "insert_review", err)
 		return
 	}
+	if len(reviewers) > 0 {
+		if _, err := tx.Exec(ctx, `INSERT INTO review_reviewers (review_id,account_id,created_at)
+ SELECT $1, id, now() + ord * interval '1 microsecond' FROM unnest($2::uuid[]) WITH ORDINALITY AS requested(id, ord) ON CONFLICT DO NOTHING`,
+			created.ID, reviewers); err != nil {
+			internal(w, "insert_review_reviewers", err)
+			return
+		}
+	}
 	pin := "start\nverify " + sharedBranch + " " + base + "\nverify " + source + " " + head +
-		"\nupdate " + reviewRef(created.ID, "base") + " " + base + "\nupdate " + reviewRef(created.ID, "head") + " " + head + "\nprepare\ncommit\n"
+		"\nupdate " + reviewRef(created.ID, "base") + " " + diffBase + "\nupdate " + reviewRef(created.ID, "head") + " " + head + "\nprepare\ncommit\n"
 	if _, err := view.write(ctx, nil, strings.NewReader(pin), "update-ref", "--stdin"); err != nil {
 		problem(w, http.StatusConflict, "review_ref_changed")
+		return
+	}
+	if err := recordReviewCreated(ctx, tx, created, reviewers); err != nil {
+		internal(w, "record_review_created", err)
 		return
 	}
 	if s.git.durable {
@@ -324,12 +416,16 @@ func (s *Server) createReview(w http.ResponseWriter, r *http.Request, session Se
 			return
 		}
 	}
+	created.State = "open"
+	if err := decorateReview(ctx, tx, project.id, &created); err != nil {
+		internal(w, "review_approvals", err)
+		return
+	}
 	if err := tx.Commit(ctx); err != nil {
 		internal(w, "commit_review", err)
 		return
 	}
 
-	created.State = "open"
 	writeJSON(w, http.StatusCreated, created)
 }
 
@@ -369,12 +465,13 @@ type reviewComment struct {
 	Body          string    `json:"body"`
 	PositionTicks *int64    `json:"position_ticks"`
 	PositionMS    *int64    `json:"position_ms"`
+	Resolved      bool      `json:"resolved"`
 	CreatedAt     time.Time `json:"created_at"`
 }
 
 func scanReviewComment(row pgx.Row) (reviewComment, error) {
 	var result reviewComment
-	err := row.Scan(&result.ID, &result.AuthorID, &result.CommitOID, &result.Body, &result.PositionTicks, &result.PositionMS, &result.CreatedAt)
+	err := row.Scan(&result.ID, &result.AuthorID, &result.CommitOID, &result.Body, &result.PositionTicks, &result.PositionMS, &result.Resolved, &result.CreatedAt)
 	return result, err
 }
 
@@ -385,7 +482,7 @@ func (s *Server) listReviewComments(w http.ResponseWriter, r *http.Request, _ Se
 		return
 	}
 
-	rows, err := s.pool.Query(r.Context(), `SELECT id::text,author_id::text,commit_oid,body,position_ticks,position_ms,created_at
+	rows, err := s.pool.Query(r.Context(), `SELECT id::text,author_id::text,commit_oid,body,position_ticks,position_ms,resolved,created_at
  FROM review_comments WHERE review_id = $1 ORDER BY created_at DESC,id DESC LIMIT 200`, target.ID)
 	if err != nil {
 		internal(w, "list_review_comments", err)
@@ -427,7 +524,7 @@ func (s *Server) createReviewComment(w http.ResponseWriter, r *http.Request, ses
 
 	comment, err := scanReviewComment(s.pool.QueryRow(r.Context(), `INSERT INTO review_comments (review_id,author_id,commit_oid,body,position_ticks,position_ms)
  SELECT $1,$2,$3,$4,$5,$6 FROM memberships WHERE project_id = $7 AND account_id = $2
- RETURNING id::text,author_id::text,commit_oid,body,position_ticks,position_ms,created_at`, target.ID, session.AccountID, input.CommitOID, body, input.PositionTicks, input.PositionMS, project.id))
+ RETURNING id::text,author_id::text,commit_oid,body,position_ticks,position_ms,resolved,created_at`, target.ID, session.AccountID, input.CommitOID, body, input.PositionTicks, input.PositionMS, project.id))
 	if err != nil {
 		reviewError(w, "insert_review_comment", err)
 		return

@@ -311,6 +311,14 @@ func testProjectReviewWorkflow(t *testing.T, durable bool) {
 		}
 		response(t, listener.Client(), "POST", reviewURL+"/comments", reviewerToken, "",
 			map[string]any{"body": "negative position", "commit_oid": old.BaseOID, "position_ms": -1}, 400, nil)
+		response(t, listener.Client(), "POST", reviewURL+"/comments/"+timed.ID+"/resolve", outsiderToken, "",
+			map[string]any{"resolved": true}, 404, nil)
+		response(t, listener.Client(), "POST", reviewURL+"/comments/"+timed.ID+"/resolve", editorToken, "",
+			map[string]any{"resolved": true}, 204, nil)
+		response(t, listener.Client(), "GET", reviewURL, reviewerToken, "", nil, 200, &old)
+		if old.UnresolvedCount != 1 {
+			t.Fatalf("resolved comment still counted: %d", old.UnresolvedCount)
+		}
 
 		gitClient(t, git, source, editorToken, true, "push", "origin", ":refs/heads/variation")
 		advertised := gitClient(t, git, source, reviewerToken, true, "ls-remote", remote)
@@ -350,9 +358,30 @@ func testProjectReviewWorkflow(t *testing.T, durable bool) {
 		if preview.Validation != "clean" {
 			t.Fatal("unexpected merge validation status")
 		}
-		response(t, listener.Client(), "POST", currentURL+"/merge", editorToken, "", nil, 403, nil)
+		approve := func(token, url, state string, status int) {
+			t.Helper()
+			response(t, listener.Client(), "POST", url+"/approvals", token, "", map[string]string{"state": state, "body": "확인했어요"}, status, nil)
+		}
+		approve(editorToken, currentURL, "approved", 403)
+		approve(reviewerToken, currentURL, "approved", 201)
+		var blocked struct {
+			Error       string      `json:"error"`
+			MergeStatus mergeStatus `json:"merge_status"`
+		}
+		response(t, listener.Client(), "POST", currentURL+"/merge", editorToken, "", nil, 409, &blocked)
+		if blocked.Error != "merge_blocked" || len(blocked.MergeStatus.Blockers) != 1 || blocked.MergeStatus.Blockers[0].Code != "approvals_required" {
+			t.Fatalf("a read-only approval satisfied the review rule: %+v", blocked)
+		}
+		response(t, listener.Client(), "POST", currentURL+"/merge", reviewerToken, "", nil, 403, nil)
+		approve(ownerToken, currentURL, "approved", 201)
+		var approved review
+		response(t, listener.Client(), "GET", currentURL, editorToken, "", nil, 200, &approved)
+		if approved.Approvals != 1 || approved.Decision != "approved" || approved.RequiredApprovals != 1 ||
+			approved.MergeStatus == nil || !approved.MergeStatus.CanMerge || len(approved.Reviewers) != 2 {
+			t.Fatalf("approval was not counted: %+v", approved)
+		}
 		var merged review
-		response(t, listener.Client(), "POST", currentURL+"/merge", ownerToken, "", nil, 200, &merged)
+		response(t, listener.Client(), "POST", currentURL+"/merge", editorToken, "", nil, 200, &merged)
 		if merged.State != "merged" || !gitOID.MatchString(merged.MergedOID) {
 			t.Fatal("merge was not recorded")
 		}
@@ -373,6 +402,116 @@ func testProjectReviewWorkflow(t *testing.T, durable bool) {
 		if recovered.State != "merged" || recovered.MergedOID != merged.MergedOID {
 			t.Fatal("persisted intent did not reconcile")
 		}
+
+		t.Run("following_reviews", func(t *testing.T) {
+			mergedMain := merged.MergedOID
+			savedAssets := document["assets"]
+			document["assets"] = map[string]any{}
+			defer func() { document["assets"] = savedAssets }()
+			edit := func(branch, field string, value any) string {
+				t.Helper()
+				document[field] = value
+				writeFile("project.json", encode())
+				commit(branch + " edit")
+				gitClient(t, git, source, editorToken, true, "push", "origin", "HEAD:refs/heads/"+branch)
+				return strings.TrimSpace(gitClient(t, git, source, "", true, "rev-parse", "HEAD"))
+			}
+			read := func(url string) review {
+				t.Helper()
+				var result review
+				response(t, listener.Client(), "GET", url, reviewerToken, "", nil, 200, &result)
+				return result
+			}
+
+			gitClient(t, git, source, "", true, "checkout", "-q", "-B", "follow", first)
+			// Start from the first version's name so the branch only changes the gain.
+			var base map[string]any
+			if raw, err := os.ReadFile(filepath.Join(source, "project.json")); err != nil || json.Unmarshal(raw, &base) != nil {
+				t.Fatal("could not read the first version")
+			}
+			document["name"] = base["name"]
+			firstHead := edit("follow", "masterGainDb", -1.0)
+			var draft review
+			response(t, listener.Client(), "POST", endpoint, editorToken, "", map[string]any{"title": "따라가는 요청", "source_branch": "follow",
+				"description": "후렴을 바꿨어요", "reviewers": []string{owner, reviewer}, "draft": true}, 201, &draft)
+			followURL := endpoint + "/" + draft.ID
+			if !draft.Draft || draft.Description != "후렴을 바꿨어요" || draft.Branch != "follow" || len(draft.Reviewers) != 2 ||
+				!draft.Reviewers[0].Requested || draft.Reviewers[0].State != "pending" {
+				t.Fatalf("create fields were lost: %+v", draft)
+			}
+			var again review
+			response(t, listener.Client(), "POST", endpoint, editorToken, "", map[string]any{"title": "다시", "source_branch": "follow"}, 200, &again)
+			if again.ID != draft.ID {
+				t.Fatal("a branch opened a second review")
+			}
+			response(t, listener.Client(), "POST", endpoint, editorToken, "", map[string]any{"title": "x", "source_branch": "follow",
+				"reviewers": []string{editor}}, 400, nil)
+
+			detail := read(followURL)
+			if detail.Behind == nil || !*detail.Behind || detail.State != "open" {
+				t.Fatalf("review should be behind the shared version: %+v", detail)
+			}
+			var stillDraft struct {
+				MergeStatus mergeStatus `json:"merge_status"`
+			}
+			response(t, listener.Client(), "POST", followURL+"/merge?bypass=true", ownerToken, "", nil, 409, &stillDraft)
+			if stillDraft.MergeStatus.CanBypass || stillDraft.MergeStatus.Blockers[0].Code != "draft" {
+				t.Fatalf("draft merged: %+v", stillDraft)
+			}
+			response(t, listener.Client(), "POST", followURL+"/ready", reviewerToken, "", nil, 403, nil)
+			response(t, listener.Client(), "POST", followURL+"/ready", editorToken, "", nil, 204, nil)
+			approve(ownerToken, followURL, "approved", 201)
+			if detail = read(followURL); detail.Approvals != 1 || detail.Draft {
+				t.Fatalf("ready review lost its approval: %+v", detail)
+			}
+
+			secondHead := edit("follow", "masterGainDb", -2.0)
+			detail = read(followURL)
+			if detail.HeadOID != secondHead || detail.State != "open" || detail.Approvals != 0 || detail.Reviewers[0].State != "dismissed" {
+				t.Fatalf("push did not advance the review and dismiss approval: %+v", detail)
+			}
+			var oldDiff struct {
+				Diff ToolResult `json:"diff"`
+			}
+			response(t, listener.Client(), "GET", followURL+"/diff", reviewerToken, "", nil, 200, &oldDiff)
+			if !oldDiff.Diff.OK || firstHead == secondHead {
+				t.Fatal("advanced review lost its diff")
+			}
+
+			var updated review
+			response(t, listener.Client(), "POST", followURL+"/update-branch", reviewerToken, "", nil, 403, nil)
+			response(t, listener.Client(), "POST", followURL+"/update-branch", editorToken, "", nil, 200, &updated)
+			if updated.HeadOID == secondHead || updated.BaseOID != mergedMain || updated.Behind == nil || *updated.Behind {
+				t.Fatalf("update branch did not merge the shared version: %+v", updated)
+			}
+			remoteRefs := gitClient(t, git, source, reviewerToken, true, "ls-remote", remote)
+			if !strings.Contains(remoteRefs, updated.HeadOID+"\trefs/heads/follow") {
+				t.Fatalf("branch was not moved: %s", remoteRefs)
+			}
+			approve(ownerToken, followURL, "approved", 201)
+			var mergedFollow review
+			response(t, listener.Client(), "POST", followURL+"/merge", editorToken, "", nil, 200, &mergedFollow)
+			if mergedFollow.State != "merged" {
+				t.Fatal("updated review did not merge")
+			}
+
+			gitClient(t, git, source, "", true, "checkout", "-q", "-B", "clash", first)
+			document["masterGainDb"] = 0.0
+			edit("clash", "name", "clash name")
+			var clash review
+			response(t, listener.Client(), "POST", endpoint, editorToken, "", map[string]any{"title": "겹침", "source_branch": "clash"}, 201, &clash)
+			var conflict struct {
+				Error string `json:"error"`
+			}
+			response(t, listener.Client(), "POST", endpoint+"/"+clash.ID+"/update-branch", editorToken, "", nil, 409, &conflict)
+			if conflict.Error != "conflict" {
+				t.Fatalf("overlapping edits were not reported: %+v", conflict)
+			}
+			if detail = read(endpoint + "/" + clash.ID); detail.MergeStatus == nil || detail.MergeStatus.CanMerge {
+				t.Fatalf("conflicting review looked mergeable: %+v", detail)
+			}
+			gitClient(t, git, source, "", true, "checkout", "-q", "--detach", current.HeadOID)
+		})
 
 		if handler.renderer != nil {
 			t.Run("review_render", func(t *testing.T) {

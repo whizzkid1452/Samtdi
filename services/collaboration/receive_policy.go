@@ -350,6 +350,13 @@ func (s *Server) guardedReceive(ctx context.Context, w http.ResponseWriter, r *h
 	}
 	defer cleanup()
 
+	view := gitView{repositories: repositories, directory: repo}
+	before, err := listReviewRefs(ctx, view)
+	if err != nil {
+		internal(w, "read_receive_refs", err)
+		return
+	}
+
 	var boundSong string
 	if err := tx.QueryRow(ctx, `SELECT coalesce(song_id,'') FROM projects WHERE id = $1`, projectID).Scan(&boundSong); err != nil {
 		internal(w, "read_receive_song", err)
@@ -372,7 +379,13 @@ func (s *Server) guardedReceive(ctx context.Context, w http.ResponseWriter, r *h
 	defer s.receive.consume(token)
 	if !repositories.durable {
 		if repositories.serveBackend(ctx, w, r, session, path, body, size, environment) {
+			// The client already has Git's answer; following reviews is best effort on filesystem stores.
+			if err := s.followPushedBranches(ctx, tx, view, projectID, session.AccountID, before); err != nil {
+				reportOperation("follow_pushed_branches", err)
+				return
+			}
 			s.bindReceivedSong(ctx, tx, repositories, repo, projectID, boundSong, validated)
+			_ = tx.Commit(ctx)
 		}
 		return
 	}
@@ -385,6 +398,10 @@ func (s *Server) guardedReceive(ctx context.Context, w http.ResponseWriter, r *h
 
 	select {
 	case song := <-validated:
+		if err := s.followPushedBranches(ctx, tx, view, projectID, session.AccountID, before); err != nil {
+			internal(w, "follow_pushed_branches", err)
+			return
+		}
 		if err := saveNativeRepository(ctx, tx, repositories, repo, projectID, song); err != nil {
 			writeWebError(w, "persist_git_receive", err)
 			return
@@ -392,6 +409,16 @@ func (s *Server) guardedReceive(ctx context.Context, w http.ResponseWriter, r *h
 	default:
 	}
 	response.flush(w)
+}
+
+// followPushedBranches advances open reviews to the pushed heads.
+func (s *Server) followPushedBranches(ctx context.Context, tx pgx.Tx, view gitView, projectID, actorID string, before map[string]string) error {
+	after, err := listReviewRefs(ctx, view)
+	if err != nil {
+		return err
+	}
+	_, err = advanceReviews(ctx, tx, view, projectID, before, after)
+	return err
 }
 
 func (s *Server) bindReceivedSong(ctx context.Context, tx pgx.Tx, repositories *GitRepositories, repo, projectID, boundSong string, validated <-chan string) {
