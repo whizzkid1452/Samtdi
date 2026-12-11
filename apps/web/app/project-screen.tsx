@@ -12,6 +12,7 @@ import { NativeVersions } from "./native-versions";
 import { MergeRequestDetail, MergeRequests } from "./merge-requests";
 import { ConfirmAction, type Confirmation } from "./confirm-action";
 import { ProjectMembers, ProjectRoleBadge } from "./project-members";
+import { ProjectProtection } from "./project-protection";
 import { TaskBoard, TaskDetail } from "./task-board";
 import { ProjectActivity } from "./workspace-activity";
 import { useWorkspace, type Project } from "./workspace";
@@ -240,6 +241,7 @@ function ProjectSettings({ project }: { project: Project }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [confirmation, setConfirmation] = useState<Confirmation>();
+  const [protectionRevision, setProtectionRevision] = useState(0);
 
   async function changeArchive(archived: boolean) {
     setBusy(true);
@@ -259,7 +261,10 @@ function ProjectSettings({ project }: { project: Project }) {
   }
 
   return <div className="project-settings-layout">
-    <ProjectMembers project={project} />
+    <div className="project-settings-people">
+      <ProjectMembers project={project} protectionChanged={() => setProtectionRevision((value) => value + 1)} />
+      <ProjectProtection project={project} revision={protectionRevision} />
+    </div>
     <div className="project-settings-management">
     <ProjectWorkspaceLink key={project.id + ":" + project.workspace_id} project={project} />
     <section className="panel" aria-label="협업 데이터 반출">

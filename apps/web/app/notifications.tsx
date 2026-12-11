@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, describeError } from "../lib/api";
 import type { components } from "../lib/api-types";
-import { taskHref, versionLink } from "../lib/routes";
+import { collaborationNotice } from "../lib/collaboration-events";
+import { reviewHref, taskHref, versionLink } from "../lib/routes";
 import { EmptyState, InlineError } from "./request-states";
 
 type Inbox = components["schemas"]["Inbox"];
@@ -104,19 +105,20 @@ export function Notifications() {
           {!error && inbox.items.length === 0 && <EmptyState message="받은 알림이 없습니다." />}
           <ul className="clean-list">
             {inbox.items.map((notice) => {
+              const review = notice.action.startsWith("review.");
               const href = notice.version_id ? versionLink(notice.project_id, notice.version_id, notice.note_id)
-                : taskHref(notice.project_id, notice.subject_id);
+                : review ? reviewHref(notice.project_id, notice.subject_id) : taskHref(notice.project_id, notice.subject_id);
 
               return (
                 <li key={notice.id} data-unread={!notice.read_at || undefined}>
                   <div className="row spread">
                     <Link href={href} onNavigate={() => setOpened(false)}>
-                      {notice.action === "reply.created" ? "새 답글" : "작업이 배정됐습니다"}
+                      {collaborationNotice(notice.action) ?? (notice.action === "reply.created" ? "새 답글" : "작업이 배정됐습니다")}
                     </Link>
                     {!notice.read_at && <Button variant="default" size="compact-sm" disabled={marking} onClick={() => void markRead(notice.id)}>읽음</Button>}
                   </div>
                   <small className="muted">{notice.project_title}{notice.actor_name ? " · " + notice.actor_name : ""}</small>
-                  {notice.title && <p>{notice.title}</p>}
+                  {notice.title && <p>{notice.title}{review && notice.branch ? " · " + notice.branch : ""}</p>}
                 </li>
               );
             })}
