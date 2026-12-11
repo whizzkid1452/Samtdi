@@ -20,6 +20,7 @@ type webNotification struct {
 	ActorName    string     `json:"actor_name"`
 	ActorEmail   string     `json:"actor_email"`
 	Title        string     `json:"title"`
+	Branch       string     `json:"branch"`
 	CreatedAt    time.Time  `json:"created_at"`
 	ReadAt       *time.Time `json:"read_at,omitempty"`
 }
@@ -60,8 +61,9 @@ func (s *Server) listWebNotifications(w http.ResponseWriter, r *http.Request, se
  COALESCE(e.detail->>'version_id',''),COALESCE(e.detail->>'note_id',''),
  COALESCE(actor.id::text,''),COALESCE(actor.display_name,''),COALESCE(actor.email,''),
  COALESCE(CASE WHEN split_part(e.action,'.',1)='task' THEN (SELECT t.title FROM web_tasks t WHERE t.project_id=e.project_id AND t.id=e.subject_id)
- WHEN e.action='reply.created' THEN (SELECT left(r.body,120) FROM web_note_replies r WHERE r.project_id=e.project_id AND r.id=e.subject_id AND NOT r.deleted) END,''),
- e.created_at,n.read_at`+visible+
+ WHEN e.action='reply.created' THEN (SELECT left(r.body,120) FROM web_note_replies r WHERE r.project_id=e.project_id AND r.id=e.subject_id AND NOT r.deleted)
+ WHEN split_part(e.action,'.',1)='review' THEN (SELECT v.title FROM reviews v WHERE v.project_id=e.project_id AND v.id=e.subject_id) END,''),
+ COALESCE(e.detail->>'branch',''),e.created_at,n.read_at`+visible+
 		" AND ($3::bigint=0 OR e.id<$3) ORDER BY e.id DESC LIMIT 50", session.AccountID, session.organizationIDs(), cursor)
 	if err != nil {
 		internal(w, "list_notifications", err)

@@ -4852,7 +4852,8 @@
           "actor_id",
           "actor_name",
           "actor_email",
-          "title"
+          "title",
+          "branch"
         ],
         "properties": {
           "id": {
@@ -4892,6 +4893,9 @@
             "type": "string"
           },
           "title": {
+            "type": "string"
+          },
+          "branch": {
             "type": "string"
           }
         }

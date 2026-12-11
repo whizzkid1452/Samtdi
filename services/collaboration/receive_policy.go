@@ -417,8 +417,11 @@ func (s *Server) followPushedBranches(ctx context.Context, tx pgx.Tx, view gitVi
 	if err != nil {
 		return err
 	}
-	_, err = advanceReviews(ctx, tx, view, projectID, before, after)
-	return err
+	advanced, err := advanceReviews(ctx, tx, view, projectID, before, after)
+	if err != nil {
+		return err
+	}
+	return recordPushedBranches(ctx, tx, view, projectID, actorID, before, after, advanced)
 }
 
 func (s *Server) bindReceivedSong(ctx context.Context, tx pgx.Tx, repositories *GitRepositories, repo, projectID, boundSong string, validated <-chan string) {
