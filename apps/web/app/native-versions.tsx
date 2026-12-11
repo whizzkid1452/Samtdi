@@ -8,6 +8,7 @@ import type { components } from "../lib/api-types";
 import { projectHref } from "../lib/routes";
 import { EmptyState, InlineError } from "./request-states";
 import { NativeVersionSummary } from "./native-version-summary";
+import { OpenInAyotbi } from "./open-in-ayotbi";
 
 type History = components["schemas"]["NativeGitHistory"];
 
@@ -82,6 +83,10 @@ function NativeVersionContent({ projectId, branch, commit }: { projectId: string
           <Select label="커밋" data={history.commits.map(({ id, subject }) => ({ value: id, label: id.slice(0, 8) + " " + subject }))}
             value={selectedID} allowDeselect={false}
             onChange={(value) => { if (value) selectVersion(selectedBranch, value); }} />
+        </div>
+        <div className="row wrap native-version-actions">
+          <OpenInAyotbi projectId={projectId} branch={selectedBranch} origin={history.origin} />
+          <span className="muted">어엿비에서 <code>{selectedBranch}</code> 작업 공간을 바로 열어요.</span>
         </div>
         <NativeVersionSummary
           endpoint={apiPath + "/summary?" + new URLSearchParams({ branch: selectedBranch, commit: selectedID })}

@@ -34,6 +34,17 @@ export function describeError(error: unknown) {
       version_summary_pending: "팀원이 요약을 생성 중입니다. 잠시 후 다시 확인해 주세요.",
       version_summary_diff_unavailable: "이 버전의 음악 변경을 비교할 수 없습니다.",
       workspace_required: "프로젝트를 만들 작업공간을 선택해 주세요.",
+      own_review: "내가 만든 합치기 요청은 승인할 수 없어요.",
+      merge_blocked: "아직 합칠 수 없어요. 합치기 조건을 확인해 주세요.",
+      review_conflict: "공용 버전과 겹친 수정이 있어요. 어엿비에서 해결해 주세요.",
+      conflict: "공용 버전과 겹친 수정이 있어요. 어엿비에서 해결해 주세요.",
+      review_not_current: "작업 공간이 바뀌었어요. 새로고침한 뒤 다시 확인해 주세요.",
+      review_already_included: "이 작업 공간의 변경은 이미 공용 버전에 들어 있어요.",
+      review_branches_unavailable: "작업 공간이나 공용 버전을 찾을 수 없어요. 어엿비에서 먼저 올려 주세요.",
+      invalid_review_reviewers: "검토자는 나를 뺀 프로젝트 팀원 중에서 골라 주세요.",
+      invalid_review_approval: "남길 말을 적어 주세요.",
+      review_ref_changed: "그사이 작업 공간이 바뀌었어요. 새로고침한 뒤 다시 시도해 주세요.",
+      invalid_protection: "보호 규칙 값을 확인해 주세요.",
     };
     if (messages[error.code]) return messages[error.code];
     if (error.code === "project_archived") return "보관된 프로젝트입니다.";

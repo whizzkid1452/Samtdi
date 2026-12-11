@@ -9,6 +9,7 @@ import type { components } from "../lib/api-types";
 import { projectHref, taskHref, type ProjectTab } from "../lib/routes";
 import { MediaDetail, MediaLibrary } from "./media-library";
 import { NativeVersions } from "./native-versions";
+import { MergeRequestDetail, MergeRequests } from "./merge-requests";
 import { ConfirmAction, type Confirmation } from "./confirm-action";
 import { ProjectMembers, ProjectRoleBadge } from "./project-members";
 import { TaskBoard, TaskDetail } from "./task-board";
@@ -19,7 +20,7 @@ import { TaskStatusBadge } from "./task-status-badge";
 import { EmptyState, InlineError } from "./request-states";
 
 const tabs = [
-  ["media", "음원"], ["versions", "버전"], ["tasks", "작업"], ["activity", "활동"], ["settings", "설정"],
+  ["media", "음원"], ["versions", "버전"], ["reviews", "합치기 요청"], ["tasks", "작업"], ["activity", "활동"], ["settings", "설정"],
 ] as const;
 
 export function ProjectIndex() {
@@ -180,7 +181,9 @@ function ProjectSwitcher({ projects, projectId, tab }: { projects: Project[]; pr
   );
 }
 
-export function ProjectScreen({ projectId, tab, itemId, versionId, taskId }: { projectId: string; tab: ProjectTab; itemId?: string; versionId?: string; taskId?: string }) {
+export function ProjectScreen({ projectId, tab, itemId, versionId, taskId, reviewId }: {
+  projectId: string; tab: ProjectTab; itemId?: string; versionId?: string; taskId?: string; reviewId?: string;
+}) {
   const { projects, session } = useWorkspace();
   const query = useSearchParams();
   const project = projects.find(({ id }) => id === projectId);
@@ -216,6 +219,9 @@ export function ProjectScreen({ projectId, tab, itemId, versionId, taskId }: { p
           accountId={session.account_id} initialNote={query.get("note") ?? undefined} initialAt={at === null ? undefined : Number(at)} /> :
         <MediaLibrary key={projectId + ":" + query.toString()} project={project} />)}
       {tab === "versions" && <NativeVersions projectId={projectId} />}
+      {tab === "reviews" && (reviewId ?
+        <MergeRequestDetail key={projectId + ":" + reviewId} project={project} reviewId={reviewId} accountId={session.account_id} /> :
+        <MergeRequests key={projectId} project={project} accountId={session.account_id} />)}
       {tab === "tasks" && <>
         <TaskBoard key={projectId + ":" + query.toString() + ":" + boardRevision} project={project}
           initialNote={taskId ? undefined : query.get("task_note") ?? undefined} />

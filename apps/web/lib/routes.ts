@@ -1,4 +1,4 @@
-export type ProjectTab = "media" | "versions" | "tasks" | "activity" | "settings";
+export type ProjectTab = "media" | "versions" | "reviews" | "tasks" | "activity" | "settings";
 
 export function projectHref(projectId: string, tab: ProjectTab = "media") {
   return "/projects/" + encodeURIComponent(projectId) + "/" + tab;
@@ -17,6 +17,10 @@ export function versionHref({ projectId, itemId, versionId, noteId, at }: {
   const path = itemHref(projectId, itemId) + "/versions/" + encodeURIComponent(versionId);
 
   return query.size ? path + "?" + query : path;
+}
+
+export function reviewHref(projectId: string, reviewId?: string) {
+  return projectHref(projectId, "reviews") + (reviewId ? "/" + encodeURIComponent(reviewId) : "");
 }
 
 export function taskHref(projectId: string, taskId: string) {
