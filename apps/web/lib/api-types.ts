@@ -3734,6 +3734,7 @@ export interface components {
             actor_name: string;
             actor_email: string;
             title: string;
+            branch: string;
         };
         Inbox: {
             items: components["schemas"]["Notification"][];

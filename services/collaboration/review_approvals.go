@@ -458,9 +458,9 @@ func (s *Server) createReviewApproval(w http.ResponseWriter, r *http.Request, se
 		internal(w, "insert_review_approval", err)
 		return
 	}
-	if err := appendWebActivity(ctx, tx, project.id, session.AccountID, "review."+input.State, target.ID, map[string]any{
+	if err := appendNotifiedActivity(ctx, tx, project.id, session.AccountID, "review."+input.State, target.ID, map[string]any{
 		"title": target.Title, "branch": target.Branch, "author_id": target.AuthorID, "approval_id": created.ID,
-	}); err != nil {
+	}, []string{target.AuthorID}); err != nil {
 		internal(w, "record_review_approval", err)
 		return
 	}
@@ -498,8 +498,12 @@ func (s *Server) markReviewReady(w http.ResponseWriter, r *http.Request, session
 		return
 	}
 	if result.RowsAffected() == 1 {
-		if err := appendWebActivity(ctx, tx, project.id, session.AccountID, "review.ready", target.ID,
-			map[string]any{"title": target.Title, "branch": target.Branch, "author_id": target.AuthorID}); err != nil {
+		reviewers, err := requestedReviewers(ctx, tx, target.ID)
+		if err == nil {
+			err = appendNotifiedActivity(ctx, tx, project.id, session.AccountID, "review.ready", target.ID,
+				map[string]any{"title": target.Title, "branch": target.Branch, "author_id": target.AuthorID}, reviewers)
+		}
+		if err != nil {
 			internal(w, "record_review_ready", err)
 			return
 		}
@@ -550,19 +554,19 @@ func dismissStaleApprovals(ctx context.Context, tx pgx.Tx, reviewID string, prot
 }
 
 func recordReviewCreated(ctx context.Context, tx pgx.Tx, created review, reviewers []string) error {
-	return appendWebActivity(ctx, tx, created.ProjectID, created.AuthorID, "review.created", created.ID, map[string]any{
+	return appendNotifiedActivity(ctx, tx, created.ProjectID, created.AuthorID, "review.created", created.ID, map[string]any{
 		"title": created.Title, "branch": created.Branch, "reviewers": reviewers, "draft": created.Draft, "author_id": created.AuthorID,
-	})
+	}, reviewers)
 }
 
 // advanceReviews makes the newest open review of each pushed branch follow the new branch head, as a pull request does.
-func advanceReviews(ctx context.Context, tx pgx.Tx, view gitView, projectID string, before, after map[string]string) ([]string, error) {
+func advanceReviews(ctx context.Context, tx pgx.Tx, view gitView, projectID string, before, after map[string]string) (map[string]string, error) {
 	protection, err := readProtection(ctx, tx, projectID)
 	if err != nil {
 		return nil, err
 	}
 	main := after[sharedBranch]
-	var advanced []string
+	advanced := map[string]string{}
 	for ref, head := range after {
 		if ref == sharedBranch || before[ref] == head {
 			continue
@@ -592,7 +596,7 @@ func advanceReviews(ctx context.Context, tx pgx.Tx, view gitView, projectID stri
 			}
 			return nil, err
 		}
-		advanced = append(advanced, id)
+		advanced[ref] = id
 	}
 	return advanced, nil
 }

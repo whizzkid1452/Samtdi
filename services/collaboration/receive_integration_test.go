@@ -495,6 +495,40 @@ func testProjectReviewWorkflow(t *testing.T, durable bool) {
 				t.Fatal("updated review did not merge")
 			}
 
+			inbox := func(token string) map[string]string {
+				t.Helper()
+				var result struct {
+					Items []webNotification `json:"items"`
+				}
+				response(t, listener.Client(), "GET", listener.URL+"/v1/notifications", token, "", nil, 200, &result)
+				actions := map[string]string{}
+				for _, item := range result.Items {
+					if item.SubjectID == draft.ID {
+						actions[item.Action] = item.Title
+					}
+				}
+				return actions
+			}
+			if got := inbox(editorToken); got["review.approved"] != "따라가는 요청" || got["review.merged"] != "" {
+				t.Fatalf("author notifications: %v", got)
+			}
+			if got := inbox(ownerToken); got["review.created"] != "따라가는 요청" || got["review.approved"] != "" {
+				t.Fatalf("requested reviewer notifications: %v", got)
+			}
+			var pushes []webActivity
+			response(t, listener.Client(), "GET", listener.URL+"/v1/projects/"+projectID+"/activity?type=branch", reviewerToken, "", nil, 200, &pushes)
+			followed := false
+			for _, event := range pushes {
+				var detail map[string]any
+				_ = json.Unmarshal(event.Detail, &detail)
+				if event.Action == "branch.pushed" && detail["branch"] == "follow" && detail["review_id"] == draft.ID && detail["commits"] == 1.0 {
+					followed = event.ActorID == editor
+				}
+			}
+			if !followed {
+				t.Fatalf("push to a review branch was not recorded: %+v", pushes)
+			}
+
 			gitClient(t, git, source, "", true, "checkout", "-q", "-B", "clash", first)
 			document["masterGainDb"] = 0.0
 			edit("clash", "name", "clash name")

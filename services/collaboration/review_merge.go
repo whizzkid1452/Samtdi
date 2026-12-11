@@ -303,10 +303,10 @@ func (s *Server) mergeReview(w http.ResponseWriter, r *http.Request, session Ses
 		internal(w, "record_review_merge", err)
 		return
 	}
-	if err := appendWebActivity(ctx, tx, project.id, session.AccountID, "review.merged", target.ID, map[string]any{
+	if err := appendNotifiedActivity(ctx, tx, project.id, session.AccountID, "review.merged", target.ID, map[string]any{
 		"title": target.Title, "branch": target.Branch, "author_id": target.AuthorID, "merged_oid": commit,
 		"bypassed": !target.MergeStatus.CanMerge,
-	}); err != nil {
+	}, []string{target.AuthorID}); err != nil {
 		internal(w, "record_review_merge_activity", err)
 		return
 	}
