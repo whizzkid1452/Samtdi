@@ -170,7 +170,16 @@ func testProjectReviewWorkflow(t *testing.T, durable bool) {
 			t.Fatalf("expected %s, got %s", reason, output)
 		}
 	}
-	reject(editorToken, "HEAD:refs/heads/main", "shared_branch_protected")
+	setProtection := func(requireReview, enforceAdmins bool) {
+		t.Helper()
+		if _, err := pool.Exec(t.Context(), `INSERT INTO project_protection (project_id,require_review,enforce_admins) VALUES ($1,$2,$3)
+ ON CONFLICT (project_id) DO UPDATE SET require_review=EXCLUDED.require_review,enforce_admins=EXCLUDED.enforce_admins`,
+			projectID, requireReview, enforceAdmins); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setProtection(true, true)
+	reject(editorToken, "HEAD:refs/heads/main", "protected_branch")
 	gitClient(t, git, source, ownerToken, true, "push", "origin", "HEAD:refs/heads/main")
 
 	document["name"] = "changed name"
@@ -178,7 +187,11 @@ func testProjectReviewWorkflow(t *testing.T, durable bool) {
 	commit("edit project")
 	if !durable {
 		reject(ownerToken, "HEAD:refs/heads/main", "shared_branch_protected")
+	} else {
+		reject(editorToken, "HEAD:refs/heads/main", "protected_branch")
+		reject(ownerToken, "HEAD:refs/heads/main", "protected_branch")
 	}
+	setProtection(true, false)
 	gitClient(t, git, source, editorToken, true, "push", "origin", "HEAD:refs/heads/variation")
 	reject(ownerToken, ":refs/heads/main", "shared_branch_protected")
 

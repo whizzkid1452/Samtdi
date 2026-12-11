@@ -93,7 +93,7 @@ func (s *Server) listWebActivity(w http.ResponseWriter, r *http.Request, session
 	}
 	family := r.URL.Query().Get("type")
 	switch family {
-	case "", "project", "invitation", "membership", "media", "version", "note", "reply", "task":
+	case "", "project", "invitation", "membership", "media", "version", "note", "reply", "task", "protection":
 	default:
 		problem(w, 400, "invalid_activity_type")
 		return
