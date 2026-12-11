@@ -26,6 +26,7 @@ type receiveScope struct {
 	songID           string
 	role             Role
 	allowMainUpdates bool
+	protection       projectProtection
 	validated        chan string
 }
 

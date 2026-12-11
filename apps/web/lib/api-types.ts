@@ -2931,6 +2931,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project}/protection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Protection rules for the shared version */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Protection"];
+                    };
+                };
+                /** @description Request failed */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ProtectionInput"];
+                };
+            };
+            responses: {
+                /** @description Saved protection rules */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Protection"];
+                    };
+                };
+                /** @description Request failed */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3299,6 +3379,24 @@ export interface components {
         NativeVersionSummary: {
             summary: string | null;
             can_generate: boolean;
+        };
+        Protection: {
+            require_review: boolean;
+            required_approvals: number;
+            dismiss_stale: boolean;
+            require_resolved: boolean;
+            require_up_to_date: boolean;
+            enforce_admins: boolean;
+            updated_by?: string;
+            updated_at?: string;
+        };
+        ProtectionInput: {
+            require_review: boolean;
+            required_approvals: number;
+            dismiss_stale: boolean;
+            require_resolved: boolean;
+            require_up_to_date: boolean;
+            enforce_admins: boolean;
         };
     };
     responses: never;

@@ -98,10 +98,10 @@ func (s *Server) validateReceive(ctx context.Context, scope receiveScope, locati
 	tips := make(map[string]bool)
 	initializesMain := false
 	for _, update := range updates {
-		if update.ref == sharedBranch && (scope.role != Owner || (!scope.allowMainUpdates && update.old != zeroCommit) || update.new == zeroCommit) {
-			return "", receiveRejection("shared_branch_protected")
-		}
 		if update.ref == sharedBranch {
+			if reason := sharedBranchRejection(scope, update); reason != "" {
+				return "", receiveRejection(reason)
+			}
 			initializesMain = true
 		}
 		if update.new == zeroCommit {
@@ -117,7 +117,7 @@ func (s *Server) validateReceive(ctx context.Context, scope receiveScope, locati
 		if err != nil {
 			return "", err
 		}
-		if string(existing) != sharedBranch+"\n" && (scope.role != Owner || !initializesMain) {
+		if string(existing) != sharedBranch+"\n" && !initializesMain {
 			return "", receiveRejection("initialize_shared_branch_first")
 		}
 
@@ -160,6 +160,19 @@ func (s *Server) validateReceive(ctx context.Context, scope receiveScope, locati
 	}
 
 	return song, nil
+}
+
+// sharedBranchRejection applies the always-on rules (no deletion, no update where the store cannot persist it)
+// and then the project's protection rules. It returns an empty string when the push may move main.
+func sharedBranchRejection(scope receiveScope, update gitRefUpdate) string {
+	if update.new == zeroCommit || (!scope.allowMainUpdates && update.old != zeroCommit) || !scope.role.canWrite() {
+		return "shared_branch_protected"
+	}
+	if update.old == zeroCommit && scope.role == Owner {
+		// The owner may always create the first shared version, even when the rules also bind owners.
+		return ""
+	}
+	return mainUpdateRejection(scope.role, scope.protection)
 }
 
 type versionManifest struct {
@@ -343,8 +356,15 @@ func (s *Server) guardedReceive(ctx context.Context, w http.ResponseWriter, r *h
 		return
 	}
 
+	protection, err := readProtection(ctx, tx, projectID)
+	if err != nil {
+		internal(w, "read_receive_protection", err)
+		return
+	}
+
 	validated := make(chan string, 1)
-	token, environment, err := s.receive.issue(receiveScope{ctx: ctx, projectID: projectID, repository: repo, songID: boundSong, role: role, allowMainUpdates: repositories.durable, validated: validated})
+	token, environment, err := s.receive.issue(receiveScope{ctx: ctx, projectID: projectID, repository: repo, songID: boundSong, role: role,
+		allowMainUpdates: repositories.durable, protection: protection, validated: validated})
 	if err != nil {
 		internal(w, "prepare_receive_hook", err)
 		return

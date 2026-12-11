@@ -213,6 +213,7 @@ func (s *Server) routes() {
 	s.webActivityRoutes()
 	s.webNotificationRoutes()
 	s.webExportRoutes()
+	s.protectionRoutes()
 	if s.receive != nil {
 		s.reviewRoutes()
 		s.reviewMediaRoutes()
